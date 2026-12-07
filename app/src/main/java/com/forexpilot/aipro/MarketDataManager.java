@@ -6,7 +6,9 @@ public class MarketDataManager {
 
     public interface MarketDataCallback {
         void onCandlesReceived(List<Candle> candles);
+
         void onPriceReceived(double price);
+
         void onError(String message);
     }
 
@@ -21,31 +23,67 @@ public class MarketDataManager {
             String timeframe,
             MarketDataCallback callback
     ) {
+        if (callback == null) {
+            return;
+        }
+
         if (provider == null) {
-            callback.onError("LIVE DATA PROVIDER NOT CONFIGURED");
+            notifyError(callback, "LIVE DATA PROVIDER NOT CONFIGURED");
             return;
         }
 
         if (symbol == null || symbol.trim().isEmpty()) {
-            callback.onError("INVALID MARKET SYMBOL");
+            notifyError(callback, "INVALID MARKET SYMBOL");
             return;
         }
 
         if (timeframe == null || timeframe.trim().isEmpty()) {
-            callback.onError("INVALID TIMEFRAME");
+            notifyError(callback, "INVALID TIMEFRAME");
             return;
         }
 
-        provider.requestCandles(
-                symbol,
-                timeframe,
-                callback
-        );
+        try {
+            provider.requestCandles(
+                    symbol.trim(),
+                    timeframe.trim(),
+                    callback
+            );
+
+        } catch (RuntimeException error) {
+            String message = error.getMessage();
+
+            if (message == null || message.trim().isEmpty()) {
+                message = "MARKET DATA REQUEST FAILED";
+            }
+
+            notifyError(callback, message);
+        }
+    }
+
+    private void notifyError(
+            MarketDataCallback callback,
+            String message
+    ) {
+        if (callback == null) {
+            return;
+        }
+
+        try {
+            callback.onError(message);
+        } catch (RuntimeException ignored) {
+            // Prevent callback failures from crashing the app.
+        }
     }
 
     public void stop() {
-        if (provider != null) {
+        if (provider == null) {
+            return;
+        }
+
+        try {
             provider.stop();
+        } catch (RuntimeException ignored) {
+            // Shutdown failures must not crash the app.
         }
     }
 }
