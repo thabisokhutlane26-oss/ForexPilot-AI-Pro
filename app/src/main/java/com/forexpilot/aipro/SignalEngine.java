@@ -2,11 +2,10 @@ package com.forexpilot.aipro;
 
 import java.util.List;
 
-public class SignalEngine {
+public final class SignalEngine {
 
     private static final int FAST_EMA = 20;
     private static final int SLOW_EMA = 50;
-
     private static final int RSI_PERIOD = 14;
     private static final int ATR_PERIOD = 14;
     private static final int MOMENTUM_PERIOD = 5;
@@ -17,12 +16,10 @@ public class SignalEngine {
 
     private static final double BUY_RSI_MIN = 50.0;
     private static final double BUY_RSI_MAX = 70.0;
-
     private static final double SELL_RSI_MIN = 30.0;
     private static final double SELL_RSI_MAX = 50.0;
 
     private SignalEngine() {
-        // Utility class
     }
 
     public static Signal analyze(
@@ -30,194 +27,102 @@ public class SignalEngine {
             String timeframe,
             List<Candle> candles
     ) {
-        if (symbol == null
-                || timeframe == null
-                || candles == null
-                || candles.size() < 60) {
+        if (symbol == null || symbol.trim().isEmpty()
+                || timeframe == null || timeframe.trim().isEmpty()) {
+            return createWaitSignal(symbol, timeframe, "INVALID MARKET");
+        }
 
+        if (candles == null || candles.size() < 60) {
             return createWaitSignal(
-                    symbol,
-                    timeframe,
-                    "INSUFFICIENT LIVE DATA"
+                    symbol, timeframe, "INSUFFICIENT LIVE DATA"
             );
         }
 
-        double entry =
-                candles.get(candles.size() - 1).getClose();
-
-        if (!isValidPrice(entry)) {
+        if (!validCandles(candles)) {
             return createWaitSignal(
-                    symbol,
-                    timeframe,
-                    "INVALID LIVE PRICE"
+                    symbol, timeframe, "INVALID MARKET CANDLES"
             );
         }
 
-        double fastEma =
-                IndicatorEngine.ema(
-                        candles,
-                        FAST_EMA
-                );
+        double entry = candles.get(candles.size() - 1).getClose();
 
-        double slowEma =
-                IndicatorEngine.ema(
-                        candles,
-                        SLOW_EMA
-                );
+        double fastEma = IndicatorEngine.ema(candles, FAST_EMA);
+        double slowEma = IndicatorEngine.ema(candles, SLOW_EMA);
+        double rsi = IndicatorEngine.rsi(candles, RSI_PERIOD);
+        double atr = IndicatorEngine.atr(candles, ATR_PERIOD);
+        double momentum = IndicatorEngine.momentum(
+                candles, MOMENTUM_PERIOD
+        );
 
-        double rsi =
-                IndicatorEngine.rsi(
-                        candles,
-                        RSI_PERIOD
-                );
+        String trend = IndicatorEngine.trend(
+                candles, FAST_EMA, SLOW_EMA
+        );
 
-        double atr =
-                IndicatorEngine.atr(
-                        candles,
-                        ATR_PERIOD
-                );
-
-        double momentum =
-                IndicatorEngine.momentum(
-                        candles,
-                        MOMENTUM_PERIOD
-                );
-
-        String trend =
-                IndicatorEngine.trend(
-                        candles,
-                        FAST_EMA,
-                        SLOW_EMA
-                );
-
-        /*
-         * MACD confirmation.
-         *
-         * MACD line =
-         * EMA(12) - EMA(26)
-         *
-         * Signal line =
-         * EMA(9) of the MACD values.
-         */
-        double[] macd =
-                calculateMacd(
-                        candles,
-                        MACD_FAST,
-                        MACD_SLOW,
-                        MACD_SIGNAL
-                );
+        double[] macd = calculateMacd(
+                candles, MACD_FAST, MACD_SLOW, MACD_SIGNAL
+        );
 
         double macdLine = macd[0];
         double macdSignal = macd[1];
 
-        if (Double.isNaN(fastEma)
-                || Double.isNaN(slowEma)
-                || Double.isNaN(rsi)
-                || Double.isNaN(atr)
-                || Double.isNaN(momentum)
-                || Double.isNaN(macdLine)
-                || Double.isNaN(macdSignal)
-                || atr <= 0) {
+        if (!isFinite(entry)
+                || !isFinite(fastEma)
+                || !isFinite(slowEma)
+                || !isFinite(rsi)
+                || !isFinite(atr)
+                || !isFinite(momentum)
+                || !isFinite(macdLine)
+                || !isFinite(macdSignal)
+                || atr <= 0.0
+                || rsi < 0.0
+                || rsi > 100.0) {
 
             return createWaitSignal(
-                    symbol,
-                    timeframe,
-                    "INDICATOR DATA UNAVAILABLE"
+                    symbol, timeframe, "CALCULATION DATA UNAVAILABLE"
             );
         }
 
         int buyScore = 0;
         int sellScore = 0;
 
-        /*
-         * 1. EMA TREND
-         */
+        // 1. EMA trend confirmation.
         if (fastEma > slowEma) {
             buyScore++;
         } else if (fastEma < slowEma) {
             sellScore++;
         }
 
-        /*
-         * 2. RSI
-         *
-         * BUY:
-         * RSI between 50 and 70
-         *
-         * SELL:
-         * RSI between 30 and 50
-         */
-        if (rsi >= BUY_RSI_MIN
-                && rsi <= BUY_RSI_MAX) {
-
+        // 2. RSI confirmation.
+        // RSI 50 is neutral and cannot confirm either direction.
+        if (rsi > BUY_RSI_MIN && rsi <= BUY_RSI_MAX) {
             buyScore++;
-        }
-
-        if (rsi >= SELL_RSI_MIN
-                && rsi <= SELL_RSI_MAX) {
-
+        } else if (rsi >= SELL_RSI_MIN && rsi < SELL_RSI_MAX) {
             sellScore++;
         }
 
-        /*
-         * 3. MOMENTUM
-         */
-        if (momentum > 0) {
+        // 3. Momentum confirmation.
+        if (momentum > 0.0) {
             buyScore++;
-
-        } else if (momentum < 0) {
+        } else if (momentum < 0.0) {
             sellScore++;
         }
 
-        /*
-         * 4. MACD
-         */
-        if (macdLine > macdSignal
-                && macdLine > 0) {
-
+        // 4. MACD confirmation.
+        if (macdLine > macdSignal && macdLine > 0.0) {
             buyScore++;
-
-        } else if (macdLine < macdSignal
-                && macdLine < 0) {
-
+        } else if (macdLine < macdSignal && macdLine < 0.0) {
             sellScore++;
         }
 
-        Signal.Direction direction;
+        Signal.Direction direction = Signal.Direction.WAIT;
 
-        /*
-         * Four possible confirmations:
-         *
-         * EMA
-         * RSI
-         * Momentum
-         * MACD
-         *
-         * Require at least 3/4 agreement.
-         */
-        if (buyScore >= 3
-                && buyScore > sellScore) {
-
-            direction =
-                    Signal.Direction.BUY;
-
-        } else if (sellScore >= 3
-                && sellScore > buyScore) {
-
-            direction =
-                    Signal.Direction.SELL;
-
-        } else {
-
-            direction =
-                    Signal.Direction.WAIT;
+        if (buyScore >= 3 && buyScore > sellScore) {
+            direction = Signal.Direction.BUY;
+        } else if (sellScore >= 3 && sellScore > buyScore) {
+            direction = Signal.Direction.SELL;
         }
 
-        /*
-         * No trade without sufficient confirmation.
-         */
         if (direction == Signal.Direction.WAIT) {
-
             return new Signal(
                     symbol,
                     timeframe,
@@ -234,45 +139,33 @@ public class SignalEngine {
             );
         }
 
-        /*
-         * ATR-based risk management.
-         */
-        double stopLoss =
-                TradeLevelEngine.calculateStopLoss(
-                        direction,
-                        entry,
-                        atr
-                );
+        double stopLoss = TradeLevelEngine.calculateStopLoss(
+                direction, entry, atr
+        );
 
-        if (Double.isNaN(stopLoss)) {
-
+        if (!isFinite(stopLoss) || stopLoss <= 0.0) {
             return createWaitSignal(
-                    symbol,
-                    timeframe,
-                    "TRADE LEVEL CALCULATION FAILED"
+                    symbol, timeframe, "INVALID STOP LOSS"
             );
         }
 
-        double tp1 =
-                TradeLevelEngine.calculateTakeProfit1(
-                        direction,
-                        entry,
-                        stopLoss
-                );
+        double tp1 = TradeLevelEngine.calculateTakeProfit1(
+                direction, entry, stopLoss
+        );
 
-        double tp2 =
-                TradeLevelEngine.calculateTakeProfit2(
-                        direction,
-                        entry,
-                        stopLoss
-                );
+        double tp2 = TradeLevelEngine.calculateTakeProfit2(
+                direction, entry, stopLoss
+        );
 
-        double tp3 =
-                TradeLevelEngine.calculateTakeProfit3(
-                        direction,
-                        entry,
-                        stopLoss
-                );
+        double tp3 = TradeLevelEngine.calculateTakeProfit3(
+                direction, entry, stopLoss
+        );
+
+        if (!validTradeLevels(direction, entry, stopLoss, tp1, tp2, tp3)) {
+            return createWaitSignal(
+                    symbol, timeframe, "INVALID TRADE LEVELS"
+            );
+        }
 
         return new Signal(
                 symbol,
@@ -290,6 +183,79 @@ public class SignalEngine {
         );
     }
 
+    private static boolean validCandles(List<Candle> candles) {
+        long previousTimestamp = Long.MIN_VALUE;
+
+        for (Candle candle : candles) {
+            if (candle == null) {
+                return false;
+            }
+
+            double open = candle.getOpen();
+            double high = candle.getHigh();
+            double low = candle.getLow();
+            double close = candle.getClose();
+
+            if (!isFinite(open) || !isFinite(high)
+                    || !isFinite(low) || !isFinite(close)
+                    || open <= 0.0 || high <= 0.0
+                    || low <= 0.0 || close <= 0.0) {
+                return false;
+            }
+
+            if (high < low || high < open || high < close
+                    || low > open || low > close) {
+                return false;
+            }
+
+            long timestamp = candle.getTimestamp();
+
+            if (timestamp < previousTimestamp) {
+                return false;
+            }
+
+            previousTimestamp = timestamp;
+        }
+
+        return true;
+    }
+
+    private static boolean validTradeLevels(
+            Signal.Direction direction,
+            double entry,
+            double stopLoss,
+            double tp1,
+            double tp2,
+            double tp3
+    ) {
+        if (!isFinite(entry) || !isFinite(stopLoss)
+                || !isFinite(tp1) || !isFinite(tp2)
+                || !isFinite(tp3)) {
+            return false;
+        }
+
+        if (entry <= 0.0 || stopLoss <= 0.0
+                || tp1 <= 0.0 || tp2 <= 0.0 || tp3 <= 0.0) {
+            return false;
+        }
+
+        if (direction == Signal.Direction.BUY) {
+            return stopLoss < entry
+                    && tp1 > entry
+                    && tp2 > tp1
+                    && tp3 > tp2;
+        }
+
+        if (direction == Signal.Direction.SELL) {
+            return stopLoss > entry
+                    && tp1 < entry
+                    && tp2 < tp1
+                    && tp3 < tp2;
+        }
+
+        return false;
+    }
+
     private static double[] calculateMacd(
             List<Candle> candles,
             int fastPeriod,
@@ -297,120 +263,59 @@ public class SignalEngine {
             int signalPeriod
     ) {
         if (candles == null
-                || candles.size()
-                < slowPeriod + signalPeriod) {
-
-            return new double[]{
-                    Double.NaN,
-                    Double.NaN
-            };
+                || fastPeriod <= 0
+                || slowPeriod <= fastPeriod
+                || signalPeriod <= 0
+                || candles.size() < slowPeriod + signalPeriod) {
+            return new double[]{Double.NaN, Double.NaN};
         }
 
         int size = candles.size();
-
-        double[] macdValues =
-                new double[size];
+        double[] values = new double[size];
+        int validCount = 0;
 
         for (int i = 0; i < size; i++) {
-
-            List<Candle> subset =
-                    candles.subList(
-                            0,
-                            i + 1
-                    );
-
-            if (subset.size() < slowPeriod) {
-
-                macdValues[i] =
-                        Double.NaN;
-
+            if (i + 1 < slowPeriod) {
                 continue;
             }
 
-            double fastEma =
-                    IndicatorEngine.ema(
-                            subset,
-                            fastPeriod
-                    );
+            List<Candle> subset = candles.subList(0, i + 1);
 
-            double slowEma =
-                    IndicatorEngine.ema(
-                            subset,
-                            slowPeriod
-                    );
+            double fast = IndicatorEngine.ema(subset, fastPeriod);
+            double slow = IndicatorEngine.ema(subset, slowPeriod);
 
-            if (Double.isNaN(fastEma)
-                    || Double.isNaN(slowEma)) {
-
-                macdValues[i] =
-                        Double.NaN;
-
-            } else {
-
-                macdValues[i] =
-                        fastEma - slowEma;
+            if (!isFinite(fast) || !isFinite(slow)) {
+                return new double[]{Double.NaN, Double.NaN};
             }
-        }
 
-        double[] validMacd =
-                new double[size];
-
-        int validCount = 0;
-
-        for (double value : macdValues) {
-
-            if (!Double.isNaN(value)) {
-
-                validMacd[validCount] =
-                        value;
-
-                validCount++;
-            }
+            values[validCount++] = fast - slow;
         }
 
         if (validCount < signalPeriod) {
-
-            return new double[]{
-                    Double.NaN,
-                    Double.NaN
-            };
+            return new double[]{Double.NaN, Double.NaN};
         }
 
-        double multiplier =
-                2.0
-                        / (signalPeriod + 1.0);
+        double signal = 0.0;
 
-        double signalLine = 0.0;
-
-        for (int i = 0;
-             i < signalPeriod;
-             i++) {
-
-            signalLine +=
-                    validMacd[i];
+        for (int i = 0; i < signalPeriod; i++) {
+            signal += values[i];
         }
 
-        signalLine /=
-                signalPeriod;
+        signal /= signalPeriod;
 
-        for (int i = signalPeriod;
-             i < validCount;
-             i++) {
+        double multiplier = 2.0 / (signalPeriod + 1.0);
 
-            signalLine =
-                    ((validMacd[i]
-                            - signalLine)
-                            * multiplier)
-                            + signalLine;
+        for (int i = signalPeriod; i < validCount; i++) {
+            signal += (values[i] - signal) * multiplier;
         }
 
-        double latestMacd =
-                validMacd[validCount - 1];
+        double latest = values[validCount - 1];
 
-        return new double[]{
-                latestMacd,
-                signalLine
-        };
+        if (!isFinite(latest) || !isFinite(signal)) {
+            return new double[]{Double.NaN, Double.NaN};
+        }
+
+        return new double[]{latest, signal};
     }
 
     private static Signal createWaitSignal(
@@ -419,36 +324,22 @@ public class SignalEngine {
             String reason
     ) {
         return new Signal(
-                symbol == null
-                        ? "UNKNOWN"
-                        : symbol,
-
-                timeframe == null
-                        ? "UNKNOWN"
-                        : timeframe,
-
+                symbol == null ? "UNKNOWN" : symbol,
+                timeframe == null ? "UNKNOWN" : timeframe,
                 Signal.Direction.WAIT,
-
                 Double.NaN,
                 Double.NaN,
                 Double.NaN,
                 Double.NaN,
                 Double.NaN,
-
                 Double.NaN,
                 Double.NaN,
-
                 reason,
-
                 System.currentTimeMillis()
         );
     }
 
-    private static boolean isValidPrice(
-            double price
-    ) {
-        return !Double.isNaN(price)
-                && !Double.isInfinite(price)
-                && price > 0;
+    private static boolean isFinite(double value) {
+        return !Double.isNaN(value) && !Double.isInfinite(value);
     }
 }
