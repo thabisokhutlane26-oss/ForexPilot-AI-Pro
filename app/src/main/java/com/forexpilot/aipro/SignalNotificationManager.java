@@ -1,5 +1,6 @@
 package com.forexpilot.aipro;
 
+import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
@@ -10,20 +11,34 @@ import android.os.Build;
 
 import androidx.core.app.NotificationCompat;
 
+import java.util.LinkedHashSet;
 import java.util.Locale;
+import java.util.Set;
 
 public class SignalNotificationManager {
 
     private static final String CHANNEL_ID = "forexpilot_signals";
     private static final String CHANNEL_NAME = "ForexPilot Signals";
     private static final int BASE_NOTIFICATION_ID = 7000;
+    private static final int MAX_REMEMBERED_SIGNALS = 64;
 
     private final Context context;
     private final NotificationManager notificationManager;
 
+    /*
+     * Remember a bounded set rather than only the most recent signal.
+     * This prevents A -> B -> A from producing the same A alert twice.
+     */
+    private final Set<String> notifiedSignalKeys =
+            new LinkedHashSet<>();
+
     private String lastSignalKey = "";
 
     public SignalNotificationManager(Context context) {
+        if (context == null) {
+            throw new IllegalArgumentException("Context cannot be null");
+        }
+
         this.context = context.getApplicationContext();
 
         notificationManager = (NotificationManager)
@@ -52,7 +67,7 @@ public class SignalNotificationManager {
         notificationManager.createNotificationChannel(channel);
     }
 
-    public boolean notifySignal(Signal signal) {
+    public synchronized boolean notifySignal(Signal signal) {
         if (signal == null || notificationManager == null) {
             return false;
         }
@@ -64,10 +79,12 @@ public class SignalNotificationManager {
             return false;
         }
 
-        if (Build.VERSION.SDK_INT >= 33
-                && context.checkSelfPermission(
-                "android.permission.POST_NOTIFICATIONS")
-                != PackageManager.PERMISSION_GRANTED) {
+        if (!hasNotificationPermission()) {
+            return false;
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
+                && !notificationManager.areNotificationsEnabled()) {
             return false;
         }
 
@@ -76,22 +93,25 @@ public class SignalNotificationManager {
 
         if (symbol == null || symbol.trim().isEmpty()) {
             symbol = "UNKNOWN";
+        } else {
+            symbol = symbol.trim().toUpperCase(Locale.US);
         }
 
         if (timeframe == null || timeframe.trim().isEmpty()) {
             timeframe = "UNKNOWN";
+        } else {
+            timeframe = timeframe.trim().toUpperCase(Locale.US);
         }
 
         String signalKey = createSignalKey(
                 signal, symbol, timeframe
         );
 
-        if (signalKey.equals(lastSignalKey)) {
+        if (notifiedSignalKeys.contains(signalKey)) {
             return false;
         }
 
         boolean isBuy = direction == Signal.Direction.BUY;
-
         String directionText = isBuy ? "BUY" : "SELL";
 
         int accentColor = isBuy
@@ -116,7 +136,7 @@ public class SignalNotificationManager {
 
         PendingIntent pendingIntent = PendingIntent.getActivity(
                 context,
-                BASE_NOTIFICATION_ID,
+                createNotificationId(signal),
                 intent,
                 getPendingIntentFlags()
         );
@@ -137,9 +157,7 @@ public class SignalNotificationManager {
                         .setCategory(NotificationCompat.CATEGORY_ALARM);
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            builder.setDefaults(
-                    android.app.Notification.DEFAULT_ALL
-            );
+            builder.setDefaults(Notification.DEFAULT_ALL);
         }
 
         try {
@@ -148,19 +166,42 @@ public class SignalNotificationManager {
                     builder.build()
             );
 
+            rememberSignal(signalKey);
             lastSignalKey = signalKey;
             return true;
 
         } catch (SecurityException exception) {
             return false;
+        } catch (RuntimeException exception) {
+            return false;
         }
     }
 
-    public void resetDuplicateProtection() {
+    private boolean hasNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            return context.checkSelfPermission(
+                    "android.permission.POST_NOTIFICATIONS")
+                    == PackageManager.PERMISSION_GRANTED;
+        }
+
+        return true;
+    }
+
+    private void rememberSignal(String signalKey) {
+        notifiedSignalKeys.add(signalKey);
+
+        while (notifiedSignalKeys.size() > MAX_REMEMBERED_SIGNALS) {
+            String oldest = notifiedSignalKeys.iterator().next();
+            notifiedSignalKeys.remove(oldest);
+        }
+    }
+
+    public synchronized void resetDuplicateProtection() {
+        notifiedSignalKeys.clear();
         lastSignalKey = "";
     }
 
-    public String getLastSignalKey() {
+    public synchronized String getLastSignalKey() {
         return lastSignalKey;
     }
 
