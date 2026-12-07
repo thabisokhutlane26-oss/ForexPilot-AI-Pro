@@ -1,4 +1,3 @@
-
 package com.forexpilot.aipro;
 
 import android.app.Activity;
@@ -6,6 +5,7 @@ import android.app.AlertDialog;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -33,11 +33,9 @@ public class SignalHistoryView extends ScrollView {
     private final int yellow = Color.rgb(225, 175, 45);
     private final int blue = Color.rgb(45, 120, 230);
 
-    public SignalHistoryView(
-            Activity activity,
-            SignalHistoryStore store
-    ) {
+    public SignalHistoryView(Activity activity, SignalHistoryStore store) {
         super(activity);
+
         this.activity = activity;
         this.store = store;
 
@@ -59,44 +57,7 @@ public class SignalHistoryView extends ScrollView {
     public void refresh() {
         content.removeAllViews();
 
-        TextView title = text(
-                "SIGNAL HISTORY",
-                22,
-                white,
-                true
-        );
-        content.addView(title);
-
-        TextView subtitle = text(
-                "YOUR SAVED FOREXPILOT SIGNALS",
-                11,
-                blue,
-                true
-        );
-        addTop(subtitle, 4);
-
-        int count = store == null ? 0 : store.size();
-
-        TextView total = text(
-                "SAVED RECORDS  •  " + count,
-                12,
-                muted,
-                true
-        );
-        addTop(total, 10);
-
-        Button refresh = button("REFRESH HISTORY");
-        refresh.setOnClickListener(v -> refresh());
-        addTop(refresh, 10);
-
-        Button clear = button("CLEAR HISTORY");
-        clear.setBackground(round(
-                Color.rgb(65, 25, 32),
-                red,
-                10
-        ));
-        clear.setOnClickListener(v -> confirmClear());
-        addTop(clear, 7);
+        addTitle();
 
         if (store == null) {
             showEmpty("HISTORY STORAGE NOT AVAILABLE");
@@ -105,10 +66,20 @@ public class SignalHistoryView extends ScrollView {
 
         List<JSONObject> records = store.getAll();
 
-        if (records.isEmpty()) {
+        if (records == null || records.isEmpty()) {
             showEmpty("NO SAVED SIGNALS YET");
             return;
         }
+
+        addText(
+                records.size() + " SAVED SIGNAL"
+                        + (records.size() == 1 ? "" : "S"),
+                muted,
+                11,
+                true
+        );
+
+        addSpace(10);
 
         for (JSONObject record : records) {
             if (record != null) {
@@ -117,172 +88,337 @@ public class SignalHistoryView extends ScrollView {
         }
     }
 
+    private void addTitle() {
+        TextView title = new TextView(activity);
+        title.setText("SIGNAL HISTORY");
+        title.setTextColor(white);
+        title.setTextSize(21);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+
+        content.addView(title);
+
+        TextView subtitle = new TextView(activity);
+        subtitle.setText("Your previously generated trading signals");
+        subtitle.setTextColor(muted);
+        subtitle.setTextSize(12);
+
+        LinearLayout.LayoutParams subtitleParams =
+                new LinearLayout.LayoutParams(
+                        LayoutParams.MATCH_PARENT,
+                        LayoutParams.WRAP_CONTENT
+                );
+
+        subtitleParams.topMargin = dp(4);
+        content.addView(subtitle, subtitleParams);
+
+        addSpace(14);
+
+        LinearLayout actions = new LinearLayout(activity);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+
+        Button refreshButton = createButton("REFRESH", blue);
+        refreshButton.setOnClickListener(v -> refresh());
+
+        actions.addView(refreshButton, new LinearLayout.LayoutParams(
+                0, dp(42), 1
+        ));
+
+        LinearLayout.LayoutParams clearParams =
+                new LinearLayout.LayoutParams(0, dp(42), 1);
+
+        clearParams.leftMargin = dp(8);
+
+        Button clearButton = createButton("CLEAR HISTORY", red);
+        clearButton.setEnabled(store != null);
+        clearButton.setAlpha(store == null ? 0.45f : 1f);
+        clearButton.setOnClickListener(v -> confirmClear());
+
+        actions.addView(clearButton, clearParams);
+        content.addView(actions);
+
+        addSpace(14);
+    }
+
     private void addRecord(JSONObject record) {
         String symbol = record.optString("symbol", "--");
         String timeframe = record.optString("timeframe", "--");
         String direction = record.optString("direction", "WAIT");
         String trend = record.optString("trend", "--");
-        long timestamp = record.optLong("timestamp", 0);
 
-        int directionColor = "BUY".equalsIgnoreCase(direction)
+        long timestamp = record.optLong("timestamp", 0L);
+
+        double entry = record.optDouble("entry", Double.NaN);
+        double stopLoss = record.optDouble("stopLoss", Double.NaN);
+        double takeProfit1 = record.optDouble("takeProfit1", Double.NaN);
+        double takeProfit2 = record.optDouble("takeProfit2", Double.NaN);
+        double takeProfit3 = record.optDouble("takeProfit3", Double.NaN);
+
+        if ("--".equals(symbol) || symbol.trim().isEmpty()) {
+            symbol = "UNKNOWN MARKET";
+        }
+
+        if ("--".equals(timeframe) || timeframe.trim().isEmpty()) {
+            timeframe = "UNKNOWN TF";
+        }
+
+        direction = direction.toUpperCase(Locale.US);
+
+        int directionColor = direction.equals("BUY")
                 ? green
-                : "SELL".equalsIgnoreCase(direction)
-                ? red : yellow;
+                : direction.equals("SELL") ? red : yellow;
 
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(13), dp(12), dp(13), dp(12));
-        card.setBackground(round(cardColor, borderColor, 13));
+        card.setPadding(dp(13), dp(13), dp(13), dp(13));
+        card.setBackground(createBackground(cardColor, borderColor, 12));
+
+        LinearLayout.LayoutParams cardParams =
+                new LinearLayout.LayoutParams(
+                        LayoutParams.MATCH_PARENT,
+                        LayoutParams.WRAP_CONTENT
+                );
+
+        cardParams.bottomMargin = dp(11);
+        content.addView(card, cardParams);
+
+        LinearLayout header = new LinearLayout(activity);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView market = new TextView(activity);
+        market.setText(symbol.replace("/", ""));
+        market.setTextColor(white);
+        market.setTextSize(16);
+        market.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+
+        header.addView(market, new LinearLayout.LayoutParams(
+                0, LayoutParams.WRAP_CONTENT, 1
+        ));
+
+        TextView badge = new TextView(activity);
+        badge.setText(" " + direction + " ");
+        badge.setTextColor(Color.WHITE);
+        badge.setTextSize(11);
+        badge.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        badge.setPadding(dp(9), dp(5), dp(9), dp(5));
+        badge.setBackground(createBackground(directionColor, directionColor, 7));
+
+        header.addView(badge);
+
+        card.addView(header);
+
+        addCardText(card, timeframe + "  •  " + trend, muted, 11, false);
+
+        String date = timestamp > 0
+                ? SignalHistoryStore.formatTimestamp(timestamp)
+                : "Date unavailable";
+
+        addCardText(card, date, muted, 11, false);
+
+        addCardDivider(card);
+
+        addPriceRow(card, "ENTRY", symbol, entry);
+        addPriceRow(card, "STOP LOSS", symbol, stopLoss);
+        addPriceRow(card, "TAKE PROFIT 1", symbol, takeProfit1);
+        addPriceRow(card, "TAKE PROFIT 2", symbol, takeProfit2);
+        addPriceRow(card, "TAKE PROFIT 3", symbol, takeProfit3);
+    }
+
+    private void addPriceRow(
+            LinearLayout parent,
+            String label,
+            String symbol,
+            double value
+    ) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(5), 0, dp(5));
+
+        TextView left = new TextView(activity);
+        left.setText(label);
+        left.setTextColor(muted);
+        left.setTextSize(11);
+
+        row.addView(left, new LinearLayout.LayoutParams(
+                0, LayoutParams.WRAP_CONTENT, 1
+        ));
+
+        TextView right = new TextView(activity);
+        right.setText(formatPrice(symbol, value));
+        right.setTextColor(white);
+        right.setTextSize(12);
+        right.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+
+        row.addView(right);
+
+        parent.addView(row);
+    }
+
+    private String formatPrice(String symbol, double value) {
+        if (Double.isNaN(value) || Double.isInfinite(value) || value <= 0) {
+            return "--";
+        }
+
+        String normalized = symbol == null
+                ? ""
+                : symbol.toUpperCase(Locale.US).replace("/", "");
+
+        int decimals;
+
+        if (normalized.contains("JPY")) {
+            decimals = 3;
+        } else if (normalized.contains("XAU")) {
+            decimals = 2;
+        } else {
+            decimals = 5;
+        }
+
+        return String.format(Locale.US, "%." + decimals + "f", value);
+    }
+
+    private void addCardDivider(LinearLayout parent) {
+        View divider = new View(activity);
+        divider.setBackgroundColor(borderColor);
+
+        LinearLayout.LayoutParams params =
+                new LinearLayout.LayoutParams(
+                        LayoutParams.MATCH_PARENT,
+                        dp(1)
+                );
+
+        params.topMargin = dp(9);
+        params.bottomMargin = dp(7);
+
+        parent.addView(divider, params);
+    }
+
+    private void addCardText(
+            LinearLayout parent,
+            String value,
+            int color,
+            int size,
+            boolean bold
+    ) {
+        TextView text = new TextView(activity);
+        text.setText(value);
+        text.setTextColor(color);
+        text.setTextSize(size);
+
+        if (bold) {
+            text.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        }
 
         LinearLayout.LayoutParams params =
                 new LinearLayout.LayoutParams(
                         LayoutParams.MATCH_PARENT,
                         LayoutParams.WRAP_CONTENT
                 );
-        params.topMargin = dp(10);
-        content.addView(card, params);
 
-        LinearLayout heading = new LinearLayout(activity);
-        heading.setOrientation(LinearLayout.HORIZONTAL);
+        params.topMargin = dp(5);
+        parent.addView(text, params);
+    }
 
-        TextView market = text(
-                symbol + "  •  " + timeframe,
-                16,
-                white,
-                true
-        );
-        heading.addView(market, new LinearLayout.LayoutParams(
-                0,
-                LayoutParams.WRAP_CONTENT,
-                1
-        ));
+    private void showEmpty(String message) {
+        LinearLayout emptyCard = new LinearLayout(activity);
+        emptyCard.setOrientation(LinearLayout.VERTICAL);
+        emptyCard.setGravity(Gravity.CENTER);
+        emptyCard.setPadding(dp(18), dp(28), dp(18), dp(28));
+        emptyCard.setBackground(createBackground(cardColor, borderColor, 12));
 
-        TextView signal = text(
-                direction,
-                15,
-                directionColor,
-                true
-        );
-        heading.addView(signal);
-        card.addView(heading);
+        TextView messageView = new TextView(activity);
+        messageView.setText(message);
+        messageView.setTextColor(muted);
+        messageView.setTextSize(13);
+        messageView.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        messageView.setGravity(Gravity.CENTER);
 
-        TextView date = text(
-                SignalHistoryStore.formatTimestamp(timestamp),
-                11,
-                muted,
-                false
-        );
-        addToCard(card, date, 7);
+        emptyCard.addView(messageView);
 
-        addToCard(card, text(
-                "TREND  •  " + trend,
-                12,
-                blue,
-                true
-        ), 7);
+        TextView hint = new TextView(activity);
+        hint.setText("New generated signals will appear here.");
+        hint.setTextColor(muted);
+        hint.setTextSize(11);
+        hint.setGravity(Gravity.CENTER);
 
-        addToCard(card, text(
-                "ENTRY          " + price(symbol, record.optDouble("entry", Double.NaN))
-                        + "\nSTOP LOSS     " + price(symbol, record.optDouble("stopLoss", Double.NaN))
-                        + "\nTAKE PROFIT 1 " + price(symbol, record.optDouble("takeProfit1", Double.NaN))
-                        + "\nTAKE PROFIT 2 " + price(symbol, record.optDouble("takeProfit2", Double.NaN))
-                        + "\nTAKE PROFIT 3 " + price(symbol, record.optDouble("takeProfit3", Double.NaN)),
-                12,
-                white,
-                false
-        ), 9);
+        LinearLayout.LayoutParams hintParams =
+                new LinearLayout.LayoutParams(
+                        LayoutParams.MATCH_PARENT,
+                        LayoutParams.WRAP_CONTENT
+                );
+
+        hintParams.topMargin = dp(8);
+        emptyCard.addView(hint, hintParams);
+
+        LinearLayout.LayoutParams params =
+                new LinearLayout.LayoutParams(
+                        LayoutParams.MATCH_PARENT,
+                        LayoutParams.WRAP_CONTENT
+                );
+
+        params.topMargin = dp(8);
+        content.addView(emptyCard, params);
     }
 
     private void confirmClear() {
+        if (store == null) {
+            return;
+        }
+
         new AlertDialog.Builder(activity)
                 .setTitle("CLEAR SIGNAL HISTORY?")
-                .setMessage(
-                        "This permanently clears all saved signal records."
-                )
+                .setMessage("This permanently clears all saved signal records.")
                 .setNegativeButton("CANCEL", null)
                 .setPositiveButton("CLEAR", (dialog, which) -> {
-                    store.clear();
-                    refresh();
+                    if (store != null) {
+                        store.clear();
+                        refresh();
+                    }
                 })
                 .show();
     }
 
-    private void showEmpty(String message) {
-        TextView empty = text(message, 13, muted, true);
-        empty.setGravity(android.view.Gravity.CENTER);
-        empty.setPadding(dp(12), dp(35), dp(12), dp(35));
-        empty.setBackground(round(cardColor, borderColor, 12));
-        addTop(empty, 15);
-    }
-
-    private String price(String symbol, double value) {
-        if (!Double.isFinite(value)) return "--";
-
-        if ("USD/JPY".equalsIgnoreCase(symbol)) {
-            return String.format(Locale.US, "%.3f", value);
-        }
-
-        if ("XAU/USD".equalsIgnoreCase(symbol)) {
-            return String.format(Locale.US, "%.2f", value);
-        }
-
-        return String.format(Locale.US, "%.5f", value);
-    }
-
-    private Button button(String label) {
+    private Button createButton(String label, int color) {
         Button button = new Button(activity);
         button.setText(label);
-        button.setTextSize(11);
-        button.setAllCaps(false);
-        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         button.setTextColor(Color.WHITE);
-        button.setBackground(round(blue, blue, 10));
+        button.setTextSize(10);
+        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        button.setAllCaps(false);
+        button.setPadding(dp(5), 0, dp(5), 0);
+        button.setBackground(createBackground(color, color, 8));
         return button;
     }
 
-    private TextView text(
+    private TextView addText(
             String value,
-            float size,
             int color,
+            int size,
             boolean bold
     ) {
-        TextView view = new TextView(activity);
-        view.setText(value);
-        view.setTextSize(size);
-        view.setTextColor(color);
+        TextView text = new TextView(activity);
+        text.setText(value);
+        text.setTextColor(color);
+        text.setTextSize(size);
 
         if (bold) {
-            view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            text.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         }
 
-        return view;
+        content.addView(text);
+        return text;
     }
 
-    private void addTop(View view, int margin) {
-        LinearLayout.LayoutParams params =
-                new LinearLayout.LayoutParams(
-                        LayoutParams.MATCH_PARENT,
-                        LayoutParams.WRAP_CONTENT
-                );
-        params.topMargin = dp(margin);
-        content.addView(view, params);
+    private void addSpace(int height) {
+        View space = new View(activity);
+        content.addView(space, new LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT,
+                dp(height)
+        ));
     }
 
-    private void addToCard(
-            LinearLayout card,
-            View view,
-            int margin
-    ) {
-        LinearLayout.LayoutParams params =
-                new LinearLayout.LayoutParams(
-                        LayoutParams.MATCH_PARENT,
-                        LayoutParams.WRAP_CONTENT
-                );
-        params.topMargin = dp(margin);
-        card.addView(view, params);
-    }
-
-    private GradientDrawable round(
+    private GradientDrawable createBackground(
             int fill,
             int stroke,
             int radius
@@ -295,9 +431,7 @@ public class SignalHistoryView extends ScrollView {
     }
 
     private int dp(float value) {
-        return (int) (
-                value * activity.getResources()
-                        .getDisplayMetrics().density + 0.5f
-        );
+        return (int) (value * getResources()
+                .getDisplayMetrics().density + 0.5f);
     }
 }
