@@ -23,11 +23,7 @@ public class MarketWatchView extends ScrollView {
         void onMarketSelected(String symbol);
     }
 
-    private final Activity activity;
-    private final MarketDataProvider provider;
-    private final OnMarketSelectedListener listener;
-
-    private final String[] symbols = {
+    private static final String[] SYMBOLS = {
             "XAU/USD",
             "EUR/USD",
             "GBP/USD",
@@ -35,28 +31,60 @@ public class MarketWatchView extends ScrollView {
             "NZD/USD"
     };
 
-    private final TextView[] priceViews = new TextView[5];
-    private final TextView[] changeViews = new TextView[5];
-    private final TextView[] directionViews = new TextView[5];
-    private final TextView[] structureViews = new TextView[5];
-    private final TextView[] eventViews = new TextView[5];
-    private final TextView[] levelsViews = new TextView[5];
+    private static final String[] TIMEFRAMES = {
+            "5M", "15M", "30M", "1H", "4H", "1D"
+    };
 
-    private final int background = Color.rgb(7, 11, 18);
-    private final int cardColor = Color.rgb(15, 22, 33);
-    private final int borderColor = Color.rgb(35, 47, 64);
-    private final int white = Color.rgb(245, 248, 252);
-    private final int muted = Color.rgb(145, 158, 175);
-    private final int green = Color.rgb(20, 190, 100);
-    private final int red = Color.rgb(230, 65, 75);
-    private final int yellow = Color.rgb(225, 175, 45);
-    private final int blue = Color.rgb(45, 120, 230);
+    private static final int BG = Color.rgb(7, 11, 18);
+    private static final int CARD = Color.rgb(15, 22, 33);
+    private static final int BORDER = Color.rgb(35, 47, 64);
+    private static final int WHITE = Color.rgb(245, 248, 252);
+    private static final int MUTED = Color.rgb(145, 158, 175);
+    private static final int GREEN = Color.rgb(20, 190, 100);
+    private static final int RED = Color.rgb(230, 65, 75);
+    private static final int YELLOW = Color.rgb(225, 175, 45);
+    private static final int BLUE = Color.rgb(45, 120, 230);
+
+    private final Activity activity;
+    private final MarketDataProvider provider;
+    private final OnMarketSelectedListener listener;
 
     private final LinearLayout content;
-    private Button refreshButton;
-    private TextView refreshStatus;
-    private int pendingRequests = 0;
-    private boolean refreshing = false;
+    private final MarketRow[] rows =
+            new MarketRow[SYMBOLS.length];
+
+    private Button scanButton;
+    private TextView statusView;
+
+    private int requestIndex = 0;
+    private int completedRequests = 0;
+    private int failedRequests = 0;
+    private int generation = 0;
+    private boolean scanning = false;
+
+    private static class MarketRow {
+        final String symbol;
+
+        TextView price;
+        TextView change;
+        TextView direction;
+        TextView structure;
+        TextView event;
+        TextView levels;
+        TextView patterns;
+
+        MarketWatchEngine.Result marketResult;
+
+        final String[] patternLines = new String[TIMEFRAMES.length];
+
+        MarketRow(String symbol) {
+            this.symbol = symbol;
+
+            for (int i = 0; i < patternLines.length; i++) {
+                patternLines[i] = TIMEFRAMES[i] + " • WAITING";
+            }
+        }
+    }
 
     public MarketWatchView(
             Activity activity,
@@ -70,11 +98,11 @@ public class MarketWatchView extends ScrollView {
         this.listener = listener;
 
         setFillViewport(true);
-        setBackgroundColor(background);
+        setBackgroundColor(BG);
 
         content = new LinearLayout(activity);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(12), dp(12), dp(12), dp(18));
+        content.setPadding(dp(12), dp(12), dp(12), dp(20));
 
         addView(content, new LayoutParams(
                 LayoutParams.MATCH_PARENT,
@@ -82,105 +110,136 @@ public class MarketWatchView extends ScrollView {
         ));
 
         buildScreen();
-        refreshMarkets();
     }
 
     private void buildScreen() {
         TextView title = text(
                 "MARKET WATCH",
-                22,
-                white,
+                23,
+                WHITE,
                 true
         );
         content.addView(title);
 
-        TextView subtitle = text(
-                "LIVE MARKET STRUCTURE • TWELVE DATA",
+        addTop(text(
+                "LIVE PRICE ACTION • TWELVE DATA",
                 11,
-                blue,
+                BLUE,
+                true
+        ), 4);
+
+        addTop(text(
+                "Five markets • Six timeframes • Real candle data",
+                12,
+                MUTED,
+                false
+        ), 8);
+
+        TextView information = text(
+                "SCAN ALL MARKETS",
+                12,
+                YELLOW,
                 true
         );
-        addTop(subtitle, 4);
+        information.setPadding(
+                dp(12), dp(11), dp(12), dp(11)
+        );
+        information.setBackground(round(CARD, BORDER, 10));
+        addTop(information, 12);
 
         TextView explanation = text(
-                "Live 15-minute candle analysis across all five markets. "
-                        + "Tap a pair to open its chart.",
-                12,
-                muted,
+                "A full scan requests up to 30 market/timeframe "
+                        + "datasets. Scanning is manual to protect "
+                        + "your Twelve Data credits.",
+                11,
+                MUTED,
                 false
         );
-        addTop(explanation, 8);
+        addTop(explanation, 7);
 
-        TextView period = text(
-                "CHANGE PERIOD  •  LAST 24 × 15-MINUTE CANDLES "
-                        + "(ABOUT 6 HOURS)",
-                11,
-                yellow,
-                true
-        );
-        period.setPadding(dp(11), dp(10), dp(11), dp(10));
-        period.setBackground(round(cardColor, borderColor, 10));
-        addTop(period, 10);
+        scanButton = new Button(activity);
+        scanButton.setText("SCAN ALL 5 MARKETS • 6 TIMEFRAMES");
+        scanButton.setAllCaps(false);
+        scanButton.setTextColor(Color.WHITE);
+        scanButton.setTextSize(12);
+        scanButton.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        scanButton.setBackground(round(BLUE, BLUE, 10));
+        scanButton.setOnClickListener(v -> startScan());
 
-        refreshButton = new Button(activity);
-        refreshButton.setText("REFRESH ALL MARKETS");
-        refreshButton.setAllCaps(false);
-        refreshButton.setTextColor(Color.WHITE);
-        refreshButton.setTextSize(12);
-        refreshButton.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        refreshButton.setBackground(round(blue, blue, 10));
-        refreshButton.setOnClickListener(v -> refreshMarkets());
-
-        LinearLayout.LayoutParams refreshParams =
+        LinearLayout.LayoutParams buttonParams =
                 new LinearLayout.LayoutParams(
                         LayoutParams.MATCH_PARENT,
-                        dp(46)
+                        dp(48)
                 );
-        refreshParams.topMargin = dp(12);
-        content.addView(refreshButton, refreshParams);
+        buttonParams.topMargin = dp(12);
+        content.addView(scanButton, buttonParams);
 
-        refreshStatus = text(
-                "Preparing market data...",
+        statusView = text(
+                "READY • Tap scan when you want fresh data.",
                 11,
-                muted,
+                MUTED,
                 false
         );
-        addTop(refreshStatus, 7);
+        addTop(statusView, 8);
 
-        for (int i = 0; i < symbols.length; i++) {
+        TextView guide = text(
+                "PRICE CHANGE • 15M LOOKBACK: LAST 24 CANDLES "
+                        + "(ABOUT 6 HOURS)",
+                10,
+                YELLOW,
+                true
+        );
+        guide.setPadding(dp(10), dp(10), dp(10), dp(10));
+        guide.setBackground(round(CARD, BORDER, 9));
+        addTop(guide, 12);
+
+        for (int i = 0; i < SYMBOLS.length; i++) {
+            rows[i] = new MarketRow(SYMBOLS[i]);
             buildMarketCard(i);
         }
 
-        TextView note = text(
-                "STRUCTURE GUIDE\n"
-                        + "HH = Higher High  •  HL = Higher Low\n"
-                        + "LH = Lower High  •  LL = Lower Low\n"
+        TextView structureGuide = text(
+                "MARKET STRUCTURE GUIDE\n"
+                        + "HH = Higher High\n"
+                        + "HL = Higher Low\n"
+                        + "LH = Lower High\n"
+                        + "LL = Lower Low\n"
                         + "BOS = Break of Structure\n"
                         + "CHoCH = Change of Character\n\n"
-                        + "Support and resistance are estimated "
-                        + "from confirmed candle swing points. "
-                        + "Values are technical estimates, not guarantees.",
+                        + "PATTERN STATUS\n"
+                        + "FORMING = Pattern candidate developing\n"
+                        + "CONFIRMED = Completed candle closed beyond "
+                        + "the detected breakout level\n"
+                        + "INVALIDATED = Price crossed its invalidation "
+                        + "level\n"
+                        + "NOT DETECTED = No qualifying pattern found\n\n"
+                        + "Pattern labels are technical estimates, "
+                        + "not guaranteed trade signals.",
                 11,
-                muted,
+                MUTED,
                 false
         );
-        note.setPadding(dp(12), dp(12), dp(12), dp(12));
-        note.setBackground(round(cardColor, borderColor, 12));
-        addTop(note, 12);
+        structureGuide.setPadding(
+                dp(12), dp(12), dp(12), dp(12)
+        );
+        structureGuide.setBackground(round(CARD, BORDER, 12));
+        addTop(structureGuide, 12);
     }
 
     private void buildMarketCard(int index) {
+        final MarketRow row = rows[index];
+
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(14), dp(13), dp(14), dp(13));
-        card.setBackground(round(cardColor, borderColor, 14));
+        card.setPadding(dp(13), dp(13), dp(13), dp(13));
+        card.setBackground(round(CARD, BORDER, 13));
 
         LinearLayout.LayoutParams cardParams =
                 new LinearLayout.LayoutParams(
                         LayoutParams.MATCH_PARENT,
                         LayoutParams.WRAP_CONTENT
                 );
-        cardParams.topMargin = dp(10);
+        cardParams.topMargin = dp(11);
         content.addView(card, cardParams);
 
         LinearLayout header = new LinearLayout(activity);
@@ -188,9 +247,9 @@ public class MarketWatchView extends ScrollView {
         header.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView symbol = text(
-                symbols[index],
+                row.symbol,
                 18,
-                white,
+                WHITE,
                 true
         );
 
@@ -200,278 +259,445 @@ public class MarketWatchView extends ScrollView {
                 1
         ));
 
-        changeViews[index] = text(
-                "--",
-                15,
-                muted,
-                true
-        );
-        header.addView(changeViews[index]);
-
+        row.change = text("--", 15, MUTED, true);
+        header.addView(row.change);
         card.addView(header);
 
-        priceViews[index] = text(
-                "PRICE  •  WAITING FOR LIVE DATA",
+        row.price = text(
+                "PRICE • NOT SCANNED",
                 13,
-                blue,
+                BLUE,
                 true
         );
-        addToCard(card, priceViews[index], 8);
+        addToCard(card, row.price, 9);
 
-        directionViews[index] = text(
-                "DIRECTION  •  LOADING",
+        row.direction = text(
+                "DIRECTION • WAITING",
                 12,
-                yellow,
+                YELLOW,
                 true
         );
-        addToCard(card, directionViews[index], 7);
+        addToCard(card, row.direction, 7);
 
-        structureViews[index] = text(
-                "STRUCTURE  •  --",
+        row.structure = text(
+                "STRUCTURE • WAITING",
                 12,
-                white,
+                WHITE,
                 true
         );
-        addToCard(card, structureViews[index], 5);
+        addToCard(card, row.structure, 6);
 
-        eventViews[index] = text(
-                "MARKET EVENT  •  --",
+        row.event = text(
+                "MARKET EVENT • WAITING",
                 11,
-                muted,
+                MUTED,
                 true
         );
-        addToCard(card, eventViews[index], 5);
+        addToCard(card, row.event, 6);
 
-        levelsViews[index] = text(
-                "SUPPORT  •  --\nRESISTANCE  •  --",
+        row.levels = text(
+                "SUPPORT • --\nRESISTANCE • --",
                 11,
-                muted,
+                MUTED,
                 false
         );
-        addToCard(card, levelsViews[index], 7);
+        addToCard(card, row.levels, 7);
+
+        TextView patternTitle = text(
+                "CONTINUATION & REVERSAL PATTERNS",
+                10,
+                BLUE,
+                true
+        );
+        addToCard(card, patternTitle, 12);
+
+        row.patterns = text(
+                buildPatternText(row),
+                11,
+                MUTED,
+                false
+        );
+        row.patterns.setPadding(
+                dp(10), dp(10), dp(10), dp(10)
+        );
+        row.patterns.setBackground(round(
+                Color.rgb(10, 16, 25),
+                BORDER,
+                9
+        ));
+        addToCard(card, row.patterns, 6);
 
         card.setOnClickListener(v -> {
             if (listener != null) {
-                listener.onMarketSelected(symbols[index]);
+                listener.onMarketSelected(row.symbol);
             }
         });
     }
 
-    public void refreshMarkets() {
-        if (refreshing) {
-            return;
-        }
+    private void startScan() {
+        if (scanning) return;
 
         if (provider == null) {
-            showAllUnavailable("DATA PROVIDER NOT CONNECTED");
-            if (refreshStatus != null) {
-                refreshStatus.setText("Market data provider is unavailable.");
-            }
+            setStatus(
+                    "DATA PROVIDER NOT CONNECTED",
+                    RED
+            );
             return;
         }
 
-        refreshing = true;
-        pendingRequests = symbols.length;
+        generation++;
+        requestIndex = 0;
+        completedRequests = 0;
+        failedRequests = 0;
+        scanning = true;
 
-        if (refreshButton != null) {
-            refreshButton.setEnabled(false);
-            refreshButton.setAlpha(0.55f);
-            refreshButton.setText("LOADING MARKETS...");
-        }
+        for (MarketRow row : rows) {
+            row.marketResult = null;
 
-        if (refreshStatus != null) {
-            refreshStatus.setText("Requesting five markets • 15M candles...");
-            refreshStatus.setTextColor(yellow);
-        }
-
-        for (int i = 0; i < symbols.length; i++) {
-            final int index = i;
-            final String symbol = symbols[i];
-
-            setLoading(index);
-
-            try {
-                provider.requestCandles(
-                        symbol,
-                        "15M",
-                        new MarketDataManager.MarketDataCallback() {
-
-                    @Override
-                    public void onCandlesReceived(List<Candle> candles) {
-                        activity.runOnUiThread(() -> {
-                            if (!isAttachedToWindow()) return;
-
-                            MarketWatchEngine.Result result =
-                                    MarketWatchEngine.analyze(
-                                            symbol,
-                                            candles,
-                                            24
-                                    );
-
-                            if (result == null) {
-                                showUnavailable(
-                                        index,
-                                        "NOT ENOUGH VALID CANDLES"
-                                );
-                            } else {
-                                showResult(index, result);
-                            }
-
-                            finishOneRequest();
-                        });
-                    }
-
-                    @Override
-                    public void onPriceReceived(double price) {
-                        // The percentage and structure use candle data.
-                    }
-
-                    @Override
-                    public void onError(String message) {
-                        activity.runOnUiThread(() -> {
-                            if (!isAttachedToWindow()) return;
-
-                            showUnavailable(
-                                    index,
-                                    "LIVE DATA UNAVAILABLE"
-                            );
-                            finishOneRequest();
-                        });
-                    }
-                });
-            } catch (Exception exception) {
-                showUnavailable(index, "REQUEST FAILED");
-                finishOneRequest();
+            for (int i = 0; i < TIMEFRAMES.length; i++) {
+                row.patternLines[i] =
+                        TIMEFRAMES[i] + " • LOADING";
             }
+
+            updatePatternView(row);
+            showMarketLoading(row);
         }
+
+        scanButton.setEnabled(false);
+        scanButton.setAlpha(0.55f);
+        scanButton.setText("SCANNING 30 DATASETS...");
+
+        setStatus(
+                "Starting manual scan • 0 / 30 completed",
+                YELLOW
+        );
+
+        requestNext();
     }
 
-    private void finishOneRequest() {
-        if (!refreshing) return;
+    private void requestNext() {
+        if (!scanning) return;
 
-        pendingRequests = Math.max(0, pendingRequests - 1);
+        if (requestIndex >= SYMBOLS.length * TIMEFRAMES.length) {
+            finishScan();
+            return;
+        }
 
-        if (pendingRequests == 0) {
-            refreshing = false;
+        final int currentGeneration = generation;
+        final int currentRequest = requestIndex++;
 
-            if (refreshButton != null) {
-                refreshButton.setEnabled(true);
-                refreshButton.setAlpha(1f);
-                refreshButton.setText("REFRESH ALL MARKETS");
-            }
+        final int marketIndex =
+                currentRequest / TIMEFRAMES.length;
 
-            if (refreshStatus != null) {
-                SimpleDateFormat format =
-                        new SimpleDateFormat(
-                                "HH:mm:ss",
-                                Locale.ENGLISH
+        final int timeframeIndex =
+                currentRequest % TIMEFRAMES.length;
+
+        final MarketRow row = rows[marketIndex];
+        final String timeframe = TIMEFRAMES[timeframeIndex];
+
+        setStatus(
+                "Scanning " + row.symbol + " • " + timeframe
+                        + " • " + completedRequests + " / 30",
+                YELLOW
+        );
+
+        try {
+            provider.requestCandles(
+                    row.symbol,
+                    timeframe,
+                    new MarketDataManager.MarketDataCallback() {
+
+                @Override
+                public void onCandlesReceived(List<Candle> candles) {
+                    activity.runOnUiThread(() -> {
+                        if (!isCurrent(currentGeneration)) return;
+
+                        handleCandles(
+                                row,
+                                timeframeIndex,
+                                timeframe,
+                                candles
                         );
-                format.setTimeZone(
-                        TimeZone.getTimeZone("Africa/Johannesburg")
-                );
 
-                refreshStatus.setText(
-                        "Last refresh • " + format.format(new Date())
-                                + " SAST • Refresh manually when needed."
+                        completeRequest(currentGeneration);
+                    });
+                }
+
+                @Override
+                public void onPriceReceived(double price) {
+                    // The latest candle close is used for display.
+                }
+
+                @Override
+                public void onError(String message) {
+                    activity.runOnUiThread(() -> {
+                        if (!isCurrent(currentGeneration)) return;
+
+                        row.patternLines[timeframeIndex] =
+                                timeframe + " • DATA ERROR";
+
+                        if ("15M".equals(timeframe)) {
+                            showMarketUnavailable(
+                                    row,
+                                    "15M DATA UNAVAILABLE"
+                            );
+                        }
+
+                        updatePatternView(row);
+                        failedRequests++;
+
+                        completeRequest(currentGeneration);
+                    });
+                }
+            });
+
+        } catch (Exception exception) {
+            if (!isCurrent(currentGeneration)) return;
+
+            row.patternLines[timeframeIndex] =
+                    timeframe + " • REQUEST FAILED";
+
+            if ("15M".equals(timeframe)) {
+                showMarketUnavailable(
+                        row,
+                        "15M REQUEST FAILED"
                 );
-                refreshStatus.setTextColor(muted);
             }
+
+            updatePatternView(row);
+            failedRequests++;
+
+            completeRequest(currentGeneration);
         }
     }
 
-    private void showResult(
-            int index,
+    private void handleCandles(
+            MarketRow row,
+            int timeframeIndex,
+            String timeframe,
+            List<Candle> candles
+    ) {
+        PriceActionPatternEngine.Result pattern =
+                PriceActionPatternEngine.analyze(
+                        row.symbol,
+                        timeframe,
+                        candles
+                );
+
+        if (pattern == null) {
+            row.patternLines[timeframeIndex] =
+                    timeframe + " • INSUFFICIENT VALID DATA";
+        } else {
+            row.patternLines[timeframeIndex] =
+                    timeframe + " • " + pattern.pattern
+                            + "\n   " + pattern.category
+                            + " • " + pattern.direction
+                            + " • " + pattern.status
+                            + confidenceText(pattern);
+        }
+
+        if ("15M".equals(timeframe)) {
+            MarketWatchEngine.Result market =
+                    MarketWatchEngine.analyze(
+                            row.symbol,
+                            candles,
+                            24
+                    );
+
+            if (market == null) {
+                showMarketUnavailable(
+                        row,
+                        "NOT ENOUGH VALID 15M CANDLES"
+                );
+            } else {
+                row.marketResult = market;
+                showMarketResult(row, market);
+            }
+        }
+
+        updatePatternView(row);
+    }
+
+    private String confidenceText(
+            PriceActionPatternEngine.Result result
+    ) {
+        if ("NOT DETECTED".equals(result.status)) {
+            return "";
+        }
+
+        return " • EST. " + result.getConfidenceLabel();
+    }
+
+    private void completeRequest(int requestGeneration) {
+        if (!isCurrent(requestGeneration)) return;
+
+        completedRequests++;
+
+        if (completedRequests >= SYMBOLS.length * TIMEFRAMES.length) {
+            finishScan();
+        } else {
+            requestNext();
+        }
+    }
+
+    private void finishScan() {
+        if (!scanning) return;
+
+        scanning = false;
+
+        scanButton.setEnabled(true);
+        scanButton.setAlpha(1f);
+        scanButton.setText("SCAN ALL 5 MARKETS • 6 TIMEFRAMES");
+
+        SimpleDateFormat format =
+                new SimpleDateFormat(
+                        "HH:mm:ss",
+                        Locale.ENGLISH
+                );
+        format.setTimeZone(
+                TimeZone.getTimeZone("Africa/Johannesburg")
+        );
+
+        String time = format.format(new Date());
+
+        if (failedRequests == 0) {
+            setStatus(
+                    "SCAN COMPLETE • 30 / 30 • " + time + " SAST",
+                    GREEN
+            );
+        } else {
+            setStatus(
+                    "SCAN FINISHED • " + completedRequests
+                            + " COMPLETED • " + failedRequests
+                            + " FAILED • " + time + " SAST",
+                    YELLOW
+            );
+        }
+    }
+
+    private boolean isCurrent(int requestGeneration) {
+        return scanning && generation == requestGeneration;
+    }
+
+    private void showMarketResult(
+            MarketRow row,
             MarketWatchEngine.Result result
     ) {
-        int directionColor =
-                "BULLISH".equals(result.direction) ? green
-                : "BEARISH".equals(result.direction) ? red
-                : yellow;
-
-        priceViews[index].setText(
-                "PRICE  •  " + formatPrice(
-                        result.symbol,
+        row.price.setText(
+                "PRICE • " + formatPrice(
+                        row.symbol,
                         result.price
                 )
         );
-        priceViews[index].setTextColor(blue);
+        row.price.setTextColor(BLUE);
 
-        changeViews[index].setText(result.getChangeLabel());
-        changeViews[index].setTextColor(
-                result.changePercent > 0 ? green
-                        : result.changePercent < 0 ? red : muted
+        row.change.setText(result.getChangeLabel());
+
+        row.change.setTextColor(
+                result.changePercent > 0 ? GREEN
+                        : result.changePercent < 0 ? RED
+                        : MUTED
         );
 
-        directionViews[index].setText(
-                "DIRECTION  •  " + result.direction
-        );
-        directionViews[index].setTextColor(directionColor);
-
-        structureViews[index].setText(
-                "STRUCTURE  •  " + result.structure
+        row.direction.setText(
+                "DIRECTION • " + result.direction
         );
 
-        eventViews[index].setText(
-                "MARKET EVENT  •  " + result.event
-        );
-        eventViews[index].setTextColor(
-                result.event.contains("BULLISH") ? green
-                        : result.event.contains("BEARISH") ? red
-                        : muted
+        row.direction.setTextColor(
+                "BULLISH".equals(result.direction) ? GREEN
+                        : "BEARISH".equals(result.direction)
+                        ? RED : YELLOW
         );
 
-        levelsViews[index].setText(
-                "SUPPORT  •  " + formatPrice(
-                        result.symbol, result.support
+        row.structure.setText(
+                "STRUCTURE • " + result.structure
+        );
+
+        row.event.setText(
+                "MARKET EVENT • " + result.event
+        );
+
+        row.event.setTextColor(
+                result.event.contains("BULLISH") ? GREEN
+                        : result.event.contains("BEARISH")
+                        ? RED : MUTED
+        );
+
+        row.levels.setText(
+                "SUPPORT • " + formatPrice(
+                        row.symbol,
+                        result.support
                 )
-                + "\nRESISTANCE  •  " + formatPrice(
-                        result.symbol, result.resistance
+                + "\nRESISTANCE • " + formatPrice(
+                        row.symbol,
+                        result.resistance
                 )
         );
     }
 
-    private void setLoading(int index) {
-        priceViews[index].setText(
-                "PRICE  •  REQUESTING LIVE CANDLES..."
-        );
-        priceViews[index].setTextColor(blue);
-        changeViews[index].setText("--");
-        changeViews[index].setTextColor(muted);
-        directionViews[index].setText("DIRECTION  •  LOADING");
-        directionViews[index].setTextColor(yellow);
-        structureViews[index].setText("STRUCTURE  •  --");
-        eventViews[index].setText("MARKET EVENT  •  --");
-        levelsViews[index].setText(
-                "SUPPORT  •  --\nRESISTANCE  •  --"
-        );
-    }
+    private void showMarketLoading(MarketRow row) {
+        row.price.setText("PRICE • WAITING FOR 15M DATA");
+        row.price.setTextColor(BLUE);
 
-    private void showUnavailable(int index, String message) {
-        priceViews[index].setText("PRICE  •  " + message);
-        priceViews[index].setTextColor(red);
+        row.change.setText("--");
+        row.change.setTextColor(MUTED);
 
-        changeViews[index].setText("--");
-        changeViews[index].setTextColor(muted);
+        row.direction.setText("DIRECTION • SCANNING");
+        row.direction.setTextColor(YELLOW);
 
-        directionViews[index].setText("DIRECTION  •  UNAVAILABLE");
-        directionViews[index].setTextColor(muted);
+        row.structure.setText("STRUCTURE • SCANNING");
+        row.event.setText("MARKET EVENT • SCANNING");
 
-        structureViews[index].setText("STRUCTURE  •  UNAVAILABLE");
-        eventViews[index].setText("MARKET EVENT  •  UNAVAILABLE");
-
-        levelsViews[index].setText(
-                "SUPPORT  •  --\nRESISTANCE  •  --"
+        row.levels.setText(
+                "SUPPORT • --\nRESISTANCE • --"
         );
     }
 
-    private void showAllUnavailable(String message) {
-        for (int i = 0; i < symbols.length; i++) {
-            showUnavailable(i, message);
+    private void showMarketUnavailable(
+            MarketRow row,
+            String message
+    ) {
+        row.price.setText("PRICE • " + message);
+        row.price.setTextColor(RED);
+
+        row.change.setText("--");
+        row.change.setTextColor(MUTED);
+
+        row.direction.setText("DIRECTION • UNAVAILABLE");
+        row.direction.setTextColor(MUTED);
+
+        row.structure.setText("STRUCTURE • UNAVAILABLE");
+        row.event.setText("MARKET EVENT • UNAVAILABLE");
+
+        row.levels.setText(
+                "SUPPORT • --\nRESISTANCE • --"
+        );
+    }
+
+    private void updatePatternView(MarketRow row) {
+        row.patterns.setText(buildPatternText(row));
+    }
+
+    private String buildPatternText(MarketRow row) {
+        StringBuilder builder = new StringBuilder();
+
+        for (int i = 0; i < row.patternLines.length; i++) {
+            if (i > 0) {
+                builder.append("\n\n");
+            }
+
+            builder.append(row.patternLines[i]);
         }
+
+        return builder.toString();
     }
 
     private String formatPrice(String symbol, double value) {
-        if (!Double.isFinite(value)) return "--";
+        if (Double.isNaN(value)
+                || Double.isInfinite(value)
+                || value <= 0) {
+            return "--";
+        }
 
         if ("USD/JPY".equalsIgnoreCase(symbol)) {
             return String.format(Locale.US, "%.3f", value);
@@ -482,6 +708,13 @@ public class MarketWatchView extends ScrollView {
         }
 
         return String.format(Locale.US, "%.5f", value);
+    }
+
+    private void setStatus(String message, int color) {
+        if (statusView == null) return;
+
+        statusView.setText(message);
+        statusView.setTextColor(color);
     }
 
     private TextView text(
@@ -508,6 +741,7 @@ public class MarketWatchView extends ScrollView {
                         LayoutParams.MATCH_PARENT,
                         LayoutParams.WRAP_CONTENT
                 );
+
         params.topMargin = dp(margin);
         content.addView(view, params);
     }
@@ -522,6 +756,7 @@ public class MarketWatchView extends ScrollView {
                         LayoutParams.MATCH_PARENT,
                         LayoutParams.WRAP_CONTENT
                 );
+
         params.topMargin = dp(margin);
         card.addView(view, params);
     }
