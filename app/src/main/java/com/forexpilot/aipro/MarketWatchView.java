@@ -1,4 +1,3 @@
-
 package com.forexpilot.aipro;
 
 import android.app.Activity;
@@ -12,8 +11,11 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.TimeZone;
 
 public class MarketWatchView extends ScrollView {
 
@@ -51,6 +53,10 @@ public class MarketWatchView extends ScrollView {
     private final int blue = Color.rgb(45, 120, 230);
 
     private final LinearLayout content;
+    private Button refreshButton;
+    private TextView refreshStatus;
+    private int pendingRequests = 0;
+    private boolean refreshing = false;
 
     public MarketWatchView(
             Activity activity,
@@ -97,7 +103,7 @@ public class MarketWatchView extends ScrollView {
         addTop(subtitle, 4);
 
         TextView explanation = text(
-                "Live candle analysis across all five markets. "
+                "Live 15-minute candle analysis across all five markets. "
                         + "Tap a pair to open its chart.",
                 12,
                 muted,
@@ -105,14 +111,25 @@ public class MarketWatchView extends ScrollView {
         );
         addTop(explanation, 8);
 
-        Button refresh = new Button(activity);
-        refresh.setText("REFRESH ALL MARKETS");
-        refresh.setAllCaps(false);
-        refresh.setTextColor(Color.WHITE);
-        refresh.setTextSize(12);
-        refresh.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        refresh.setBackground(round(blue, blue, 10));
-        refresh.setOnClickListener(v -> refreshMarkets());
+        TextView period = text(
+                "CHANGE PERIOD  •  LAST 24 × 15-MINUTE CANDLES "
+                        + "(ABOUT 6 HOURS)",
+                11,
+                yellow,
+                true
+        );
+        period.setPadding(dp(11), dp(10), dp(11), dp(10));
+        period.setBackground(round(cardColor, borderColor, 10));
+        addTop(period, 10);
+
+        refreshButton = new Button(activity);
+        refreshButton.setText("REFRESH ALL MARKETS");
+        refreshButton.setAllCaps(false);
+        refreshButton.setTextColor(Color.WHITE);
+        refreshButton.setTextSize(12);
+        refreshButton.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        refreshButton.setBackground(round(blue, blue, 10));
+        refreshButton.setOnClickListener(v -> refreshMarkets());
 
         LinearLayout.LayoutParams refreshParams =
                 new LinearLayout.LayoutParams(
@@ -120,7 +137,15 @@ public class MarketWatchView extends ScrollView {
                         dp(46)
                 );
         refreshParams.topMargin = dp(12);
-        content.addView(refresh, refreshParams);
+        content.addView(refreshButton, refreshParams);
+
+        refreshStatus = text(
+                "Preparing market data...",
+                11,
+                muted,
+                false
+        );
+        addTop(refreshStatus, 7);
 
         for (int i = 0; i < symbols.length; i++) {
             buildMarketCard(i);
@@ -133,7 +158,8 @@ public class MarketWatchView extends ScrollView {
                         + "BOS = Break of Structure\n"
                         + "CHoCH = Change of Character\n\n"
                         + "Support and resistance are estimated "
-                        + "from confirmed candle swing points.",
+                        + "from confirmed candle swing points. "
+                        + "Values are technical estimates, not guarantees.",
                 11,
                 muted,
                 false
@@ -232,9 +258,30 @@ public class MarketWatchView extends ScrollView {
     }
 
     public void refreshMarkets() {
+        if (refreshing) {
+            return;
+        }
+
         if (provider == null) {
             showAllUnavailable("DATA PROVIDER NOT CONNECTED");
+            if (refreshStatus != null) {
+                refreshStatus.setText("Market data provider is unavailable.");
+            }
             return;
+        }
+
+        refreshing = true;
+        pendingRequests = symbols.length;
+
+        if (refreshButton != null) {
+            refreshButton.setEnabled(false);
+            refreshButton.setAlpha(0.55f);
+            refreshButton.setText("LOADING MARKETS...");
+        }
+
+        if (refreshStatus != null) {
+            refreshStatus.setText("Requesting five markets • 15M candles...");
+            refreshStatus.setTextColor(yellow);
         }
 
         for (int i = 0; i < symbols.length; i++) {
@@ -243,47 +290,92 @@ public class MarketWatchView extends ScrollView {
 
             setLoading(index);
 
-            provider.requestCandles(
-                    symbol,
-                    "15M",
-                    new MarketDataManager.MarketDataCallback() {
+            try {
+                provider.requestCandles(
+                        symbol,
+                        "15M",
+                        new MarketDataManager.MarketDataCallback() {
 
-                @Override
-                public void onCandlesReceived(List<Candle> candles) {
-                    activity.runOnUiThread(() -> {
-                        MarketWatchEngine.Result result =
-                                MarketWatchEngine.analyze(
-                                        symbol,
-                                        candles
+                    @Override
+                    public void onCandlesReceived(List<Candle> candles) {
+                        activity.runOnUiThread(() -> {
+                            if (!isAttachedToWindow()) return;
+
+                            MarketWatchEngine.Result result =
+                                    MarketWatchEngine.analyze(
+                                            symbol,
+                                            candles,
+                                            24
+                                    );
+
+                            if (result == null) {
+                                showUnavailable(
+                                        index,
+                                        "NOT ENOUGH VALID CANDLES"
                                 );
+                            } else {
+                                showResult(index, result);
+                            }
 
-                        if (result == null) {
-                            showUnavailable(
-                                    index,
-                                    "NOT ENOUGH VALID CANDLES"
-                            );
-                            return;
-                        }
+                            finishOneRequest();
+                        });
+                    }
 
-                        showResult(index, result);
-                    });
-                }
+                    @Override
+                    public void onPriceReceived(double price) {
+                        // The percentage and structure use candle data.
+                    }
 
-                @Override
-                public void onPriceReceived(double price) {
-                    // Candle close remains the analysis price.
-                }
+                    @Override
+                    public void onError(String message) {
+                        activity.runOnUiThread(() -> {
+                            if (!isAttachedToWindow()) return;
 
-                @Override
-                public void onError(String message) {
-                    activity.runOnUiThread(() ->
                             showUnavailable(
                                     index,
                                     "LIVE DATA UNAVAILABLE"
-                            )
-                    );
-                }
-            });
+                            );
+                            finishOneRequest();
+                        });
+                    }
+                });
+            } catch (Exception exception) {
+                showUnavailable(index, "REQUEST FAILED");
+                finishOneRequest();
+            }
+        }
+    }
+
+    private void finishOneRequest() {
+        if (!refreshing) return;
+
+        pendingRequests = Math.max(0, pendingRequests - 1);
+
+        if (pendingRequests == 0) {
+            refreshing = false;
+
+            if (refreshButton != null) {
+                refreshButton.setEnabled(true);
+                refreshButton.setAlpha(1f);
+                refreshButton.setText("REFRESH ALL MARKETS");
+            }
+
+            if (refreshStatus != null) {
+                SimpleDateFormat format =
+                        new SimpleDateFormat(
+                                "HH:mm:ss",
+                                Locale.ENGLISH
+                        );
+                format.setTimeZone(
+                        TimeZone.getTimeZone("Africa/Johannesburg")
+                );
+
+                refreshStatus.setText(
+                        "Last refresh • " + format.format(new Date())
+                                + " SAST • Refresh manually when needed."
+                );
+                refreshStatus.setTextColor(muted);
+            }
         }
     }
 
@@ -302,6 +394,7 @@ public class MarketWatchView extends ScrollView {
                         result.price
                 )
         );
+        priceViews[index].setTextColor(blue);
 
         changeViews[index].setText(result.getChangeLabel());
         changeViews[index].setTextColor(
@@ -341,6 +434,7 @@ public class MarketWatchView extends ScrollView {
         priceViews[index].setText(
                 "PRICE  •  REQUESTING LIVE CANDLES..."
         );
+        priceViews[index].setTextColor(blue);
         changeViews[index].setText("--");
         changeViews[index].setTextColor(muted);
         directionViews[index].setText("DIRECTION  •  LOADING");
