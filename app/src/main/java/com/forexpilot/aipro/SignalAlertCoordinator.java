@@ -2,9 +2,19 @@ package com.forexpilot.aipro;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
+/**
+ * Coordinates completed multi-timeframe scans and turns a confirmed
+ * confluence result into a single notification.
+ *
+ * A scan is evaluated only after all six timeframes have returned. This
+ * prevents old candles/signals from a previous scan being mixed with new
+ * results while one timeframe is still loading.
+ */
 public class SignalAlertCoordinator {
 
     private static final String[] TIMEFRAMES = {
@@ -19,6 +29,7 @@ public class SignalAlertCoordinator {
 
     private String currentMarket = "";
     private boolean enabled = true;
+    private long scanGeneration = 0L;
 
     public SignalAlertCoordinator(
             BackgroundScanner scanner,
@@ -31,7 +42,7 @@ public class SignalAlertCoordinator {
             this.scanner.setCallback(new BackgroundScanner.ScanCallback() {
                 @Override
                 public void onScanStarted() {
-                    // A background scan has started.
+                    SignalAlertCoordinator.this.onScanStarted();
                 }
 
                 @Override
@@ -58,16 +69,21 @@ public class SignalAlertCoordinator {
         }
     }
 
-    public void setEnabled(boolean enabled) {
+    public synchronized void setEnabled(boolean enabled) {
         this.enabled = enabled;
+
+        if (!enabled) {
+            signalCache.clear();
+            scanGeneration++;
+        }
     }
 
-    public boolean isEnabled() {
+    public synchronized boolean isEnabled() {
         return enabled;
     }
 
     public void start() {
-        if (scanner != null && enabled) {
+        if (scanner != null && isEnabled()) {
             scanner.start();
         }
     }
@@ -77,12 +93,15 @@ public class SignalAlertCoordinator {
             scanner.stop();
         }
 
-        signalCache.clear();
-        currentMarket = "";
+        synchronized (this) {
+            signalCache.clear();
+            currentMarket = "";
+            scanGeneration++;
+        }
     }
 
     public void scanNow(String market) {
-        if (scanner == null || !enabled) return;
+        if (scanner == null || !isEnabled()) return;
 
         setMarket(market);
         scanner.scanNow();
@@ -93,9 +112,12 @@ public class SignalAlertCoordinator {
 
         String normalized = market.trim();
 
-        if (!normalized.equals(currentMarket)) {
-            currentMarket = normalized;
-            signalCache.clear();
+        synchronized (this) {
+            if (!normalized.equals(currentMarket)) {
+                currentMarket = normalized;
+                signalCache.clear();
+                scanGeneration++;
+            }
         }
 
         if (scanner != null) {
@@ -103,42 +125,127 @@ public class SignalAlertCoordinator {
         }
     }
 
-    public String getCurrentMarket() {
+    public synchronized String getCurrentMarket() {
         return currentMarket;
     }
 
-    public void onTimeframeResult(
+    /**
+     * Called at the start of every scan. Invalidates all cached results so
+     * a failed timeframe cannot silently reuse an older signal.
+     */
+    public synchronized void onScanStarted() {
+        if (!enabled) return;
+
+        scanGeneration++;
+        signalCache.remove(currentMarket);
+    }
+
+    /**
+     * Timeframe callbacks are deliberately not evaluated individually.
+     * The complete batch is evaluated in onScanCompleted().
+     */
+    public synchronized void onTimeframeResult(
             String market, String timeframe, Signal signal) {
 
-        if (!enabled || market == null
-                || timeframe == null || signal == null) return;
+        if (!enabled || !isCurrentMarket(market)
+                || timeframe == null || signal == null) {
+            return;
+        }
 
-        if (!market.equals(currentMarket)) return;
-
+        // Keep a clean copy for diagnostics/state consistency only.
         List<Signal> signals = signalCache.get(market);
-
         if (signals == null) {
             signals = new ArrayList<>();
             signalCache.put(market, signals);
         }
 
         replaceTimeframeSignal(signals, timeframe, signal);
-        evaluateConfluence(market, signals);
     }
 
-    public void onScanCompleted(
+    public synchronized void onScanCompleted(
             String market, List<Signal> signals) {
 
-        if (!enabled || market == null || signals == null) return;
-        if (!market.equals(currentMarket)) return;
+        if (!enabled || notificationManager == null
+                || !isCurrentMarket(market) || signals == null) {
+            return;
+        }
 
-        signalCache.put(market, new ArrayList<>(signals));
-        evaluateConfluence(market, signals);
+        List<Signal> completeBatch = buildCompleteBatch(market, signals);
+
+        if (completeBatch == null) {
+            // Incomplete or malformed scan: do not create a confluence
+            // from a mixture of current and stale timeframe results.
+            signalCache.remove(market);
+            return;
+        }
+
+        signalCache.put(market, new ArrayList<>(completeBatch));
+        evaluateConfluence(market, completeBatch);
     }
 
-    public void onScanError(
+    public synchronized void onScanError(
             String market, String timeframe, String message) {
-        // Failed timeframes are not treated as trading signals.
+        // The scan will not notify unless its completed batch contains
+        // one valid result for every required timeframe.
+    }
+
+    private boolean isCurrentMarket(String market) {
+        return market != null
+                && !market.trim().isEmpty()
+                && market.trim().equals(currentMarket);
+    }
+
+    private List<Signal> buildCompleteBatch(
+            String market, List<Signal> signals) {
+
+        Map<String, Signal> byTimeframe = new HashMap<>();
+
+        for (Signal signal : signals) {
+            if (signal == null) continue;
+
+            String symbol = signal.getSymbol();
+            String timeframe = signal.getTimeframe();
+
+            if (symbol == null || !market.equalsIgnoreCase(symbol.trim())
+                    || timeframe == null) {
+                continue;
+            }
+
+            String normalizedTimeframe = normalizeTimeframe(timeframe);
+            if (!isRequiredTimeframe(normalizedTimeframe)) continue;
+
+            byTimeframe.put(normalizedTimeframe, signal);
+        }
+
+        if (byTimeframe.size() != TIMEFRAMES.length) {
+            return null;
+        }
+
+        List<Signal> complete = new ArrayList<>();
+        Set<String> added = new HashSet<>();
+
+        for (String timeframe : TIMEFRAMES) {
+            Signal signal = byTimeframe.get(timeframe);
+            if (signal == null || !added.add(timeframe)) {
+                return null;
+            }
+            complete.add(signal);
+        }
+
+        return complete;
+    }
+
+    private String normalizeTimeframe(String timeframe) {
+        return timeframe == null
+                ? ""
+                : timeframe.trim().toUpperCase(java.util.Locale.US);
+    }
+
+    private boolean isRequiredTimeframe(String timeframe) {
+        for (String required : TIMEFRAMES) {
+            if (required.equals(timeframe)) return true;
+        }
+        return false;
     }
 
     private void replaceTimeframeSignal(
@@ -146,12 +253,14 @@ public class SignalAlertCoordinator {
             String timeframe,
             Signal newSignal) {
 
+        String normalized = normalizeTimeframe(timeframe);
+
         for (int i = 0; i < signals.size(); i++) {
             Signal existing = signals.get(i);
 
             if (existing != null
-                    && timeframe.equalsIgnoreCase(
-                    existing.getTimeframe())) {
+                    && normalized.equals(
+                    normalizeTimeframe(existing.getTimeframe()))) {
                 signals.set(i, newSignal);
                 return;
             }
@@ -165,7 +274,9 @@ public class SignalAlertCoordinator {
 
         if (!enabled || notificationManager == null
                 || signals == null
-                || signals.size() < TIMEFRAMES.length) return;
+                || signals.size() != TIMEFRAMES.length) {
+            return;
+        }
 
         List<MultiTimeframeEngine.TimeframeResult> results =
                 new ArrayList<>();
@@ -193,7 +304,9 @@ public class SignalAlertCoordinator {
 
         if (direction == null
                 || direction == Signal.Direction.WAIT
-                || confluence.getStrength() < 4) return;
+                || confluence.getStrength() < 4) {
+            return;
+        }
 
         Signal notificationSignal =
                 selectNotificationSignal(signals, direction);
@@ -237,13 +350,14 @@ public class SignalAlertCoordinator {
         return null;
     }
 
-    public void clearMarket(String market) {
+    public synchronized void clearMarket(String market) {
         if (market != null) {
             signalCache.remove(market.trim());
         }
     }
 
-    public void clearAll() {
+    public synchronized void clearAll() {
         signalCache.clear();
+        scanGeneration++;
     }
 }
