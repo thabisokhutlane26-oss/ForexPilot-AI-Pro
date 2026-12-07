@@ -10,23 +10,43 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.text.ParsePosition;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TimeZone;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 
 public class TwelveDataProvider implements MarketDataProvider {
 
     private static final String BASE_URL =
             "https://api.twelvedata.com/time_series";
 
-    private static final long CACHE_DURATION_MS = 30_000L;
-    private static final int CONNECTION_TIMEOUT_MS = 15000;
-    private static final int READ_TIMEOUT_MS = 15000;
+    // Requests made within this window reuse the previous response.
+    // This limits unnecessary Twelve Data credit consumption.
+    private static final long CACHE_DURATION_MS = 60_000L;
+
+    private static final int CONNECTION_TIMEOUT_MS = 15_000;
+    private static final int READ_TIMEOUT_MS = 15_000;
+    private static final int OUTPUT_SIZE = 200;
 
     private volatile boolean stopped = false;
 
     private final String apiKey;
+
+    // Keep network concurrency bounded when several screens request data.
+    private final ExecutorService networkExecutor =
+            Executors.newFixedThreadPool(3);
 
     private final ConcurrentHashMap<String, CacheEntry> cache =
             new ConcurrentHashMap<>();
@@ -46,7 +66,7 @@ public class TwelveDataProvider implements MarketDataProvider {
     }
 
     public TwelveDataProvider(String apiKey) {
-        this.apiKey = apiKey;
+        this.apiKey = apiKey == null ? "" : apiKey.trim();
     }
 
     @Override
@@ -55,13 +75,24 @@ public class TwelveDataProvider implements MarketDataProvider {
             String timeframe,
             MarketDataManager.MarketDataCallback callback
     ) {
-        if (callback == null || stopped) return;
+        if (callback == null) return;
+
+        if (stopped) {
+            safeError(callback, "MARKET DATA PROVIDER STOPPED.");
+            return;
+        }
 
         final String normalizedSymbol = normalizeSymbol(symbol);
         final String interval = convertTimeframe(timeframe);
 
         if (normalizedSymbol == null || interval == null) {
-            callback.onError("UNSUPPORTED SYMBOL OR TIMEFRAME");
+            safeError(callback, "UNSUPPORTED SYMBOL OR TIMEFRAME.");
+            return;
+        }
+
+        if (apiKey.isEmpty()) {
+            safeError(callback,
+                    "API KEY NOT CONFIGURED. CHECK TWELVE DATA SETTINGS.");
             return;
         }
 
@@ -69,8 +100,13 @@ public class TwelveDataProvider implements MarketDataProvider {
         final CopyOnWriteArrayList<MarketDataManager.MarketDataCallback>
                 callbacks;
 
-        // Share simultaneous requests for the same symbol and timeframe.
+        // One HTTP request serves all callers waiting for the same market.
         synchronized (inFlight) {
+            if (stopped) {
+                safeError(callback, "MARKET DATA PROVIDER STOPPED.");
+                return;
+            }
+
             CopyOnWriteArrayList<MarketDataManager.MarketDataCallback>
                     existing = inFlight.get(cacheKey);
 
@@ -79,169 +115,191 @@ public class TwelveDataProvider implements MarketDataProvider {
                 return;
             }
 
+            CacheEntry cached = cache.get(cacheKey);
+            long now = System.currentTimeMillis();
+
+            if (cached != null
+                    && now - cached.savedAt >= 0
+                    && now - cached.savedAt < CACHE_DURATION_MS
+                    && !cached.candles.isEmpty()) {
+                deliverCandles(cached.candles,
+                        singletonCallback(callback));
+                return;
+            }
+
             callbacks = new CopyOnWriteArrayList<>();
             callbacks.add(callback);
             inFlight.put(cacheKey, callbacks);
         }
 
-        new Thread(() -> {
-            HttpURLConnection connection = null;
+        try {
+            networkExecutor.execute(() ->
+                    fetchCandles(cacheKey, normalizedSymbol,
+                            interval, callbacks));
+        } catch (RejectedExecutionException exception) {
+            synchronized (inFlight) {
+                inFlight.remove(cacheKey, callbacks);
+            }
+            notifyError(callbacks,
+                    "MARKET DATA QUEUE IS BUSY. PLEASE TRY AGAIN.");
+        }
+    }
+
+    private void fetchCandles(
+            String cacheKey,
+            String symbol,
+            String interval,
+            CopyOnWriteArrayList<MarketDataManager.MarketDataCallback>
+                    callbacks
+    ) {
+        HttpURLConnection connection = null;
+
+        try {
+            if (stopped) return;
+
+            String encodedSymbol = URLEncoder.encode(symbol, "UTF-8");
+            String encodedApiKey = URLEncoder.encode(apiKey, "UTF-8");
+
+            String requestUrl = BASE_URL
+                    + "?symbol=" + encodedSymbol
+                    + "&interval=" + interval
+                    + "&outputsize=" + OUTPUT_SIZE
+                    + "&order=asc"
+                    + "&timezone=UTC"
+                    + "&apikey=" + encodedApiKey;
+
+            connection = (HttpURLConnection)
+                    new URL(requestUrl).openConnection();
+
+            connection.setRequestMethod("GET");
+            connection.setConnectTimeout(CONNECTION_TIMEOUT_MS);
+            connection.setReadTimeout(READ_TIMEOUT_MS);
+            connection.setUseCaches(false);
+            connection.setRequestProperty("Accept", "application/json");
+
+            int responseCode = connection.getResponseCode();
+
+            InputStream stream =
+                    responseCode >= 200 && responseCode < 300
+                            ? connection.getInputStream()
+                            : connection.getErrorStream();
+
+            String responseText = readResponse(stream);
+
+            if (stopped) return;
+
+            JSONObject root;
 
             try {
-                if (apiKey == null || apiKey.trim().isEmpty()) {
-                    notifyError(callbacks,
-                            "API KEY NOT CONFIGURED. CHECK TWELVE DATA SETTINGS.");
-                    return;
-                }
-
-                if (stopped) return;
-
-                CacheEntry cached = cache.get(cacheKey);
-                long now = System.currentTimeMillis();
-
-                if (cached != null
-                        && now - cached.savedAt < CACHE_DURATION_MS
-                        && !cached.candles.isEmpty()) {
-                    deliverCandles(cached.candles, callbacks);
-                    return;
-                }
-
-                String encodedSymbol =
-                        URLEncoder.encode(normalizedSymbol, "UTF-8");
-
-                String encodedApiKey =
-                        URLEncoder.encode(apiKey.trim(), "UTF-8");
-
-                String requestUrl = BASE_URL
-                        + "?symbol=" + encodedSymbol
-                        + "&interval=" + interval
-                        + "&outputsize=200"
-                        + "&order=asc"
-                        + "&apikey=" + encodedApiKey;
-
-                URL url = new URL(requestUrl);
-
-                connection = (HttpURLConnection) url.openConnection();
-                connection.setRequestMethod("GET");
-                connection.setConnectTimeout(CONNECTION_TIMEOUT_MS);
-                connection.setReadTimeout(READ_TIMEOUT_MS);
-                connection.setRequestProperty("Accept", "application/json");
-
-                int responseCode = connection.getResponseCode();
-
-                InputStream stream =
-                        responseCode >= 200 && responseCode < 300
-                                ? connection.getInputStream()
-                                : connection.getErrorStream();
-
-                String responseText = readResponse(stream);
-
-                if (stopped) return;
-
-                JSONObject root;
-
-                try {
-                    root = new JSONObject(responseText);
-                } catch (Exception e) {
-                    notifyError(callbacks,
-                            "INVALID RESPONSE FROM TWELVE DATA (HTTP "
-                                    + responseCode + "). TRY AGAIN LATER.");
-                    return;
-                }
-
-                String status = root.optString("status", "");
-
-                String apiMessage = root.optString(
-                        "message",
-                        root.optString("code", "")
-                );
-
-                if (responseCode == 429) {
-                    notifyError(callbacks,
-                            "TWELVE DATA RATE LIMIT REACHED. WAIT BEFORE SCANNING AGAIN.");
-                    return;
-                }
-
-                if (responseCode == 401) {
-                    notifyError(callbacks,
-                            "TWELVE DATA API KEY IS INVALID. CHECK YOUR API KEY.");
-                    return;
-                }
-
-                if (responseCode == 403) {
-                    notifyError(callbacks,
-                            "TWELVE DATA ACCESS DENIED. CHECK YOUR API PLAN.");
-                    return;
-                }
-
-                if (responseCode < 200 || responseCode >= 300) {
-                    notifyError(callbacks,
-                            "TWELVE DATA HTTP ERROR " + responseCode
-                                    + (apiMessage.isEmpty()
-                                    ? "" : ": " + apiMessage));
-                    return;
-                }
-
-                if ("error".equalsIgnoreCase(status)) {
-                    notifyError(callbacks,
-                            "TWELVE DATA ERROR: "
-                                    + (apiMessage.isEmpty()
-                                    ? "REQUEST FAILED" : apiMessage));
-                    return;
-                }
-
-                List<Candle> candles = parseCandles(root);
-
-                if (candles.isEmpty()) {
-                    notifyError(callbacks,
-                            "TWELVE DATA RETURNED NO VALID CANDLES.");
-                    return;
-                }
-
-                Candle latest = candles.get(candles.size() - 1);
-
-                if (!isValidCandle(latest)) {
-                    notifyError(callbacks, "INVALID LIVE CANDLE DATA.");
-                    return;
-                }
-
-                cache.put(
-                        cacheKey,
-                        new CacheEntry(
-                                candles,
-                                System.currentTimeMillis()
-                        )
-                );
-
-                deliverCandles(candles, callbacks);
-
-            } catch (Exception e) {
-                if (!stopped) {
-                    notifyError(callbacks,
-                            "CONNECTION FAILED. CHECK INTERNET AND TRY AGAIN.");
-                }
-            } finally {
-                if (connection != null) {
-                    connection.disconnect();
-                }
-
-                synchronized (inFlight) {
-                    inFlight.remove(cacheKey, callbacks);
-                }
+                root = new JSONObject(responseText);
+            } catch (Exception exception) {
+                notifyError(callbacks,
+                        "INVALID RESPONSE FROM TWELVE DATA (HTTP "
+                                + responseCode + ").");
+                return;
             }
-        }, "ForexPilot-TwelveData").start();
+
+            String status = root.optString("status", "");
+            String apiMessage = root.optString(
+                    "message",
+                    root.optString("code", "")
+            );
+
+            if (responseCode == 429) {
+                notifyError(callbacks,
+                        "TWELVE DATA RATE LIMIT REACHED. WAIT BEFORE SCANNING AGAIN.");
+                return;
+            }
+
+            if (responseCode == 401) {
+                notifyError(callbacks,
+                        "TWELVE DATA API KEY IS INVALID. CHECK YOUR API KEY.");
+                return;
+            }
+
+            if (responseCode == 403) {
+                notifyError(callbacks,
+                        "TWELVE DATA ACCESS DENIED. CHECK YOUR API PLAN.");
+                return;
+            }
+
+            if (responseCode < 200 || responseCode >= 300) {
+                notifyError(callbacks,
+                        "TWELVE DATA HTTP ERROR " + responseCode
+                                + (apiMessage.isEmpty()
+                                ? "" : ": " + apiMessage));
+                return;
+            }
+
+            if ("error".equalsIgnoreCase(status)
+                    || root.has("code") && !root.has("values")) {
+                notifyError(callbacks,
+                        "TWELVE DATA ERROR: "
+                                + (apiMessage.isEmpty()
+                                ? "REQUEST FAILED" : apiMessage));
+                return;
+            }
+
+            List<Candle> candles = parseCandles(root);
+
+            if (candles.isEmpty()) {
+                notifyError(callbacks,
+                        "TWELVE DATA RETURNED NO VALID CANDLES.");
+                return;
+            }
+
+            if (stopped) return;
+
+            cache.put(cacheKey, new CacheEntry(
+                    candles, System.currentTimeMillis()));
+
+            deliverCandles(candles, callbacks);
+
+        } catch (Exception exception) {
+            if (!stopped) {
+                notifyError(callbacks,
+                        "CONNECTION FAILED. CHECK INTERNET AND TRY AGAIN.");
+            }
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
+
+            synchronized (inFlight) {
+                inFlight.remove(cacheKey, callbacks);
+            }
+        }
+    }
+
+    private List<MarketDataManager.MarketDataCallback>
+    singletonCallback(MarketDataManager.MarketDataCallback callback) {
+        List<MarketDataManager.MarketDataCallback> result =
+                new ArrayList<>();
+        result.add(callback);
+        return result;
     }
 
     private void notifyError(
             List<MarketDataManager.MarketDataCallback> callbacks,
             String message
     ) {
-        if (stopped) return;
+        if (stopped || callbacks == null) return;
 
         for (MarketDataManager.MarketDataCallback callback : callbacks) {
-            if (callback != null) {
-                callback.onError(message);
-            }
+            safeError(callback, message);
+        }
+    }
+
+    private void safeError(
+            MarketDataManager.MarketDataCallback callback,
+            String message
+    ) {
+        if (callback == null || stopped) return;
+
+        try {
+            callback.onError(message);
+        } catch (RuntimeException ignored) {
+            // One caller must not prevent other queued callers from receiving data.
         }
     }
 
@@ -249,7 +307,10 @@ public class TwelveDataProvider implements MarketDataProvider {
             List<Candle> candles,
             List<MarketDataManager.MarketDataCallback> callbacks
     ) {
-        if (candles == null || candles.isEmpty() || stopped) return;
+        if (candles == null || candles.isEmpty()
+                || callbacks == null || stopped) {
+            return;
+        }
 
         List<Candle> safeCopy = new ArrayList<>(candles);
         Candle latest = safeCopy.get(safeCopy.size() - 1);
@@ -261,10 +322,18 @@ public class TwelveDataProvider implements MarketDataProvider {
 
         for (MarketDataManager.MarketDataCallback callback : callbacks) {
             if (stopped) return;
+            if (callback == null) continue;
 
-            if (callback != null) {
+            try {
                 callback.onCandlesReceived(new ArrayList<>(safeCopy));
+            } catch (RuntimeException ignored) {
+                // Continue delivering to other listeners.
+            }
+
+            try {
                 callback.onPriceReceived(latest.getClose());
+            } catch (RuntimeException ignored) {
+                // Price notification is independent of candle delivery.
             }
         }
     }
@@ -276,9 +345,7 @@ public class TwelveDataProvider implements MarketDataProvider {
 
         try (BufferedReader reader = new BufferedReader(
                 new InputStreamReader(stream, StandardCharsets.UTF_8))) {
-
             String line;
-
             while ((line = reader.readLine()) != null) {
                 response.append(line);
             }
@@ -288,15 +355,15 @@ public class TwelveDataProvider implements MarketDataProvider {
     }
 
     private List<Candle> parseCandles(JSONObject root) {
-        List<Candle> candles = new ArrayList<>();
-
         JSONArray values = root.optJSONArray("values");
+        if (values == null) return new ArrayList<>();
 
-        if (values == null) return candles;
+        // Timestamp-keyed map removes duplicate bars while preserving order
+        // after sorting, even if the API response order changes.
+        Map<Long, Candle> byTimestamp = new LinkedHashMap<>();
 
         for (int i = 0; i < values.length(); i++) {
             JSONObject item = values.optJSONObject(i);
-
             if (item == null) continue;
 
             double open = parseDouble(item.optString("open"));
@@ -304,40 +371,34 @@ public class TwelveDataProvider implements MarketDataProvider {
             double low = parseDouble(item.optString("low"));
             double close = parseDouble(item.optString("close"));
 
-            if (!isValidNumber(open)
-                    || !isValidNumber(high)
-                    || !isValidNumber(low)
-                    || !isValidNumber(close)
-                    || open <= 0
-                    || high <= 0
-                    || low <= 0
-                    || close <= 0) {
+            if (!isValidNumber(open) || !isValidNumber(high)
+                    || !isValidNumber(low) || !isValidNumber(close)
+                    || open <= 0 || high <= 0 || low <= 0 || close <= 0
+                    || high < Math.max(open, close)
+                    || low > Math.min(open, close)
+                    || high < low) {
                 continue;
             }
 
             long timestamp = parseTimestamp(
-                    item.optString("datetime")
-            );
-
+                    item.optString("datetime"));
             if (timestamp <= 0) continue;
 
             double volume = parseDouble(
-                    item.optString("volume", "0")
-            );
-
-            if (!isValidNumber(volume)) {
+                    item.optString("volume", "0"));
+            if (!isValidNumber(volume) || volume < 0) {
                 volume = 0.0;
             }
 
-            candles.add(new Candle(
-                    timestamp,
-                    open,
-                    high,
-                    low,
-                    close,
-                    volume
-            ));
+            byTimestamp.put(timestamp, new Candle(
+                    timestamp, open, high, low, close, volume));
         }
+
+        List<Candle> candles =
+                new ArrayList<>(byTimestamp.values());
+
+        Collections.sort(candles,
+                Comparator.comparingLong(Candle::getTimestamp));
 
         return candles;
     }
@@ -347,50 +408,38 @@ public class TwelveDataProvider implements MarketDataProvider {
             if (value == null || value.trim().isEmpty()) {
                 return Double.NaN;
             }
-
             return Double.parseDouble(value.trim());
-
-        } catch (Exception e) {
+        } catch (Exception exception) {
             return Double.NaN;
         }
     }
 
+    // SimpleDateFormat is used instead of java.time so this provider
+    // remains compatible with the app's minSdk 23.
     private long parseTimestamp(String datetime) {
-        if (datetime == null || datetime.trim().isEmpty()) {
-            return 0L;
-        }
+        if (datetime == null || datetime.trim().isEmpty()) return 0L;
 
         String value = datetime.trim();
+        String[] patterns = {
+                "yyyy-MM-dd HH:mm:ss",
+                "yyyy-MM-dd"
+        };
 
-        try {
-            java.time.LocalDateTime dateTime =
-                    java.time.LocalDateTime.parse(
-                            value,
-                            java.time.format.DateTimeFormatter.ofPattern(
-                                    "yyyy-MM-dd HH:mm:ss"
-                            )
-                    );
+        for (String pattern : patterns) {
+            SimpleDateFormat format =
+                    new SimpleDateFormat(pattern, Locale.US);
+            format.setLenient(false);
+            format.setTimeZone(TimeZone.getTimeZone("UTC"));
 
-            return dateTime.atZone(java.time.ZoneOffset.UTC)
-                    .toInstant().toEpochMilli();
+            ParsePosition position = new ParsePosition(0);
+            Date parsed = format.parse(value, position);
 
-        } catch (Exception ignored) {
-            try {
-                java.time.LocalDate date =
-                        java.time.LocalDate.parse(
-                                value,
-                                java.time.format.DateTimeFormatter.ofPattern(
-                                        "yyyy-MM-dd"
-                                )
-                        );
-
-                return date.atStartOfDay(java.time.ZoneOffset.UTC)
-                        .toInstant().toEpochMilli();
-
-            } catch (Exception e) {
-                return 0L;
+            if (parsed != null && position.getIndex() == value.length()) {
+                return parsed.getTime();
             }
         }
+
+        return 0L;
     }
 
     private boolean isValidCandle(Candle candle) {
@@ -403,56 +452,35 @@ public class TwelveDataProvider implements MarketDataProvider {
                 && candle.getOpen() > 0
                 && candle.getHigh() > 0
                 && candle.getLow() > 0
-                && candle.getClose() > 0;
+                && candle.getClose() > 0
+                && candle.getHigh()
+                    >= Math.max(candle.getOpen(), candle.getClose())
+                && candle.getLow()
+                    <= Math.min(candle.getOpen(), candle.getClose())
+                && candle.getHigh() >= candle.getLow();
     }
 
     private boolean isValidNumber(double value) {
-        return !Double.isNaN(value)
-                && !Double.isInfinite(value);
+        return !Double.isNaN(value) && !Double.isInfinite(value);
     }
 
     private String normalizeSymbol(String symbol) {
         if (symbol == null) return null;
 
-        String normalized = symbol.trim().toUpperCase();
+        String normalized = symbol.trim().toUpperCase(Locale.US)
+                .replace('_', '/');
 
         switch (normalized) {
             case "EUR/USD":
-            case "EUR_USD":
-                return "EUR/USD";
-
             case "GBP/USD":
-            case "GBP_USD":
-                return "GBP/USD";
-
             case "USD/JPY":
-            case "USD_JPY":
-                return "USD/JPY";
-
             case "NZD/USD":
-            case "NZD_USD":
-                return "NZD/USD";
-
             case "AUD/USD":
-            case "AUD_USD":
-                return "AUD/USD";
-
             case "USD/CAD":
-            case "USD_CAD":
-                return "USD/CAD";
-
             case "USD/CHF":
-            case "USD_CHF":
-                return "USD/CHF";
-
             case "EUR/GBP":
-            case "EUR_GBP":
-                return "EUR/GBP";
-
             case "XAU/USD":
-            case "XAU_USD":
-                return "XAU/USD";
-
+                return normalized;
             default:
                 return null;
         }
@@ -461,25 +489,19 @@ public class TwelveDataProvider implements MarketDataProvider {
     private String convertTimeframe(String timeframe) {
         if (timeframe == null) return null;
 
-        switch (timeframe.trim().toUpperCase()) {
+        switch (timeframe.trim().toUpperCase(Locale.US)) {
             case "5M":
                 return "5min";
-
             case "15M":
                 return "15min";
-
             case "30M":
                 return "30min";
-
             case "1H":
                 return "1h";
-
             case "4H":
                 return "4h";
-
             case "1D":
                 return "1day";
-
             default:
                 return null;
         }
@@ -487,6 +509,14 @@ public class TwelveDataProvider implements MarketDataProvider {
 
     @Override
     public void stop() {
+        if (stopped) return;
+
         stopped = true;
+        networkExecutor.shutdownNow();
+        cache.clear();
+
+        synchronized (inFlight) {
+            inFlight.clear();
+        }
     }
 }
