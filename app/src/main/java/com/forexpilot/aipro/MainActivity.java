@@ -201,29 +201,29 @@ public class MainActivity extends Activity {
     }
 
     private void applyThemeColors() {
-    GREEN = PremiumDesign.BUY;
-    RED = PremiumDesign.SELL;
-    YELLOW = PremiumDesign.GOLD;
-    BLUE = PremiumDesign.BLUE;
+        GREEN = PremiumDesign.BUY;
+        RED = PremiumDesign.SELL;
+        YELLOW = PremiumDesign.GOLD;
+        BLUE = PremiumDesign.BLUE;
 
-    if (lightMode) {
-        BACKGROUND = Color.rgb(239, 243, 249);
-        CARD = Color.WHITE;
-        CARD_BORDER = Color.rgb(215, 224, 235);
-        WHITE = Color.rgb(25, 35, 50);
-        MUTED = Color.rgb(100, 115, 135);
-        FIELD_BACKGROUND = Color.rgb(246, 248, 252);
-        BUTTON_BACKGROUND = PremiumDesign.BLUE_DARK;
-    } else {
-        BACKGROUND = PremiumDesign.BACKGROUND;
-        CARD = PremiumDesign.CARD;
-        CARD_BORDER = PremiumDesign.CARD_BORDER;
-        WHITE = PremiumDesign.TEXT_PRIMARY;
-        MUTED = PremiumDesign.TEXT_SECONDARY;
-        FIELD_BACKGROUND = PremiumDesign.INPUT;
-        BUTTON_BACKGROUND = PremiumDesign.BLUE_DARK;
+        if (lightMode) {
+            BACKGROUND = Color.rgb(239, 243, 249);
+            CARD = Color.WHITE;
+            CARD_BORDER = Color.rgb(215, 224, 235);
+            WHITE = Color.rgb(25, 35, 50);
+            MUTED = Color.rgb(100, 115, 135);
+            FIELD_BACKGROUND = Color.rgb(246, 248, 252);
+            BUTTON_BACKGROUND = PremiumDesign.BLUE_DARK;
+        } else {
+            BACKGROUND = PremiumDesign.BACKGROUND;
+            CARD = PremiumDesign.CARD;
+            CARD_BORDER = PremiumDesign.CARD_BORDER;
+            WHITE = PremiumDesign.TEXT_PRIMARY;
+            MUTED = PremiumDesign.TEXT_SECONDARY;
+            FIELD_BACKGROUND = PremiumDesign.INPUT;
+            BUTTON_BACKGROUND = PremiumDesign.BLUE_DARK;
+        }
     }
-}
 
     private void toggleTheme() {
         lightMode = !lightMode;
@@ -256,14 +256,27 @@ public class MainActivity extends Activity {
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.VERTICAL);
         header.setPadding(dp(18), dp(12), dp(18), dp(12));
-        header.setBackgroundColor(CARD);
 
-        header.addView(createText(
-                "FOREXPILOT AI PRO", 23, WHITE, true));
+        GradientDrawable premiumHeader = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{PremiumDesign.SURFACE, PremiumDesign.CARD});
+        premiumHeader.setCornerRadii(new float[]{
+                dp(0), dp(0), dp(0), dp(0),
+                dp(18), dp(18), dp(18), dp(18)
+        });
+        premiumHeader.setStroke(dp(1), PremiumDesign.CARD_BORDER);
+        header.setBackground(premiumHeader);
 
-        header.addView(createText(
+        TextView brandTitle = createText(
+                "FOREXPILOT AI PRO", 23, PremiumDesign.GOLD_LIGHT, true);
+        brandTitle.setLetterSpacing(0.06f);
+        header.addView(brandTitle);
+
+        TextView brandSubtitle = createText(
                 "TRADING INTELLIGENCE  •  SAST",
-                11, BLUE, true), params(3));
+                11, PremiumDesign.BLUE, true);
+        brandSubtitle.setLetterSpacing(0.12f);
+        header.addView(brandSubtitle, params(3));
 
         connectionStatus = createText(
                 "● CONNECTING TO MARKET", 11, YELLOW, true);
@@ -1219,7 +1232,7 @@ public class MainActivity extends Activity {
         }
 
         if (scanButton != null) {
-            scanButton.setEnabled(open && !mtfScanning);
+               scanButton.setEnabled(open && !mtfScanning);
             scanButton.setAlpha(open ? 1f : 0.45f);
         }
 
@@ -1632,6 +1645,7 @@ public class MainActivity extends Activity {
         }
 
         final String market = selectedMarket;
+
         final String timeframe = selectedTimeframe;
 
         mtfGeneration++;
@@ -2055,6 +2069,7 @@ public class MainActivity extends Activity {
                 dp(12), dp(12), dp(12), dp(12));
 
         view.setBackground(createRoundedBackground(
+
                 FIELD_BACKGROUND, CARD_BORDER, 12));
 
         return view;
@@ -2172,7 +2187,7 @@ public class MainActivity extends Activity {
         row.setOrientation(LinearLayout.HORIZONTAL);
         return row;
     }
-    
+
 private LinearLayout createCard() {
     LinearLayout card = new LinearLayout(this);
 
@@ -2274,23 +2289,16 @@ private LinearLayout createCard() {
 
     private Button createButton(String text) {
         Button button = new Button(this);
-
         button.setText(text);
-        button.setTextSize(12);
+        button.setTextSize(13);
         button.setTextColor(Color.WHITE);
         button.setAllCaps(false);
-        button.setTypeface(
-                Typeface.DEFAULT, Typeface.BOLD);
-        button.setMinHeight(dp(46));
-
-        GradientDrawable background =
-                new GradientDrawable();
-
-        background.setColor(BUTTON_BACKGROUND);
-        background.setCornerRadius(dp(12));
-
-        button.setBackground(background);
-
+        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        button.setLetterSpacing(0.04f);
+        button.setMinHeight(dp(48));
+        button.setPadding(dp(16), dp(10), dp(16), dp(10));
+        button.setBackground(PremiumDesign.primaryButtonBackground());
+        button.setElevation(dp(2));
         return button;
     }
 
@@ -2542,21 +2550,18 @@ private LinearLayout createCard() {
 
     private Button createSmallActionButton(String label) {
         Button button = new Button(this);
-
         button.setText(label);
         button.setTextSize(10);
         button.setAllCaps(false);
         button.setMinWidth(0);
         button.setMinimumWidth(0);
-
-        button.setPadding(
-                dp(2), dp(5), dp(2), dp(5));
-
+        button.setMinHeight(dp(40));
+        button.setPadding(dp(8), dp(6), dp(8), dp(6));
+        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         button.setTextColor(WHITE);
-
         button.setBackground(createRoundedBackground(
-                FIELD_BACKGROUND, CARD_BORDER, 9));
-
+                FIELD_BACKGROUND, CARD_BORDER, 11));
+        button.setElevation(dp(1));
         return button;
     }
 
@@ -2763,3 +2768,5 @@ private LinearLayout createCard() {
         super.onDestroy();
     }
 }
+
+
