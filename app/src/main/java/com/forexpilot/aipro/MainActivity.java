@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
@@ -61,6 +62,26 @@ public class MainActivity extends Activity {
     private static final int PAGE_ANALYSIS = 6;
     private static final int PAGE_TRADE_PLAN = 7;
 
+    private static final TimeZone SAST_TZ = TimeZone.getTimeZone("Africa/Johannesburg");
+    private static final TimeZone NY_TZ = TimeZone.getTimeZone("America/New_York");
+
+    private static final ThreadLocal<SimpleDateFormat> SAST_TIME_FMT =
+            ThreadLocal.withInitial(() -> {
+                SimpleDateFormat fmt = new SimpleDateFormat("HH:mm:ss", Locale.ENGLISH);
+                fmt.setTimeZone(SAST_TZ);
+                return fmt;
+            });
+
+    private static final ThreadLocal<SimpleDateFormat> SAST_DATE_FMT =
+            ThreadLocal.withInitial(() -> {
+                SimpleDateFormat fmt = new SimpleDateFormat("EEEE • dd MMMM yyyy", Locale.ENGLISH);
+                fmt.setTimeZone(SAST_TZ);
+                return fmt;
+            });
+
+    private static final ThreadLocal<SimpleDateFormat> HM_FMT =
+            ThreadLocal.withInitial(() -> new SimpleDateFormat("HH:mm", Locale.ENGLISH));
+
     private ForexChartView forexChartView;
     private SignalRepository signalRepository;
     private MarketDataProvider marketDataProvider;
@@ -78,6 +99,9 @@ public class MainActivity extends Activity {
     private final Runnable chartRefreshRunnable = new Runnable() {
         @Override
         public void run() {
+            if (!isActivityActive()) {
+                return;
+            }
             if (marketDataProvider != null) {
                 requestChartCandles();
                 refreshWatchlistSnapshot();
@@ -89,6 +113,9 @@ public class MainActivity extends Activity {
     private final Runnable clockRunnable = new Runnable() {
         @Override
         public void run() {
+            if (!isActivityActive()) {
+                return;
+            }
             updateTimeAndSessions();
             clockHandler.postDelayed(this, 1000L);
         }
@@ -171,6 +198,7 @@ public class MainActivity extends Activity {
     private boolean notificationsEnabled = true;
     private boolean lastForexOpen = false;
     private boolean mtfScanning = false;
+    private boolean activityStarted = false;
 
     private int mtfGeneration = 0;
     private Signal pendingPrimarySignal;
@@ -224,14 +252,64 @@ public class MainActivity extends Activity {
         buildDashboard();
         requestNotificationPermission();
         updateTimeAndSessions();
-        clockHandler.post(clockRunnable);
         connectToMarketData();
 
+        requestChartCandles();
+        refreshWatchlistSnapshot();
+
+        if (isForexMarketOpen(new Date())) {
+            requestCurrentSignal();
+        } else {
+            showMarketClosedState();
+        }
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        activityStarted = true;
+        updateTimeAndSessions();
+        clockHandler.removeCallbacks(clockRunnable);
+        clockHandler.post(clockRunnable);
+        chartRefreshHandler.removeCallbacks(chartRefreshRunnable);
         chartRefreshHandler.postDelayed(chartRefreshRunnable, CHART_REFRESH_INTERVAL_MS);
     }
 
+    @Override
+    protected void onStop() {
+        activityStarted = false;
+        clockHandler.removeCallbacks(clockRunnable);
+        chartRefreshHandler.removeCallbacks(chartRefreshRunnable);
+        super.onStop();
+    }
+
+    private boolean isActivityActive() {
+        if (isFinishing()) {
+            return false;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1 && isDestroyed()) {
+            return false;
+        }
+        return true;
+    }
+
+    private void runOnUiThreadSafe(Runnable action) {
+        if (action == null || !isActivityActive()) {
+            return;
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            action.run();
+        } else {
+            mainHandler.post(() -> {
+                if (isActivityActive()) {
+                    action.run();
+                }
+            });
+        }
+    }
+
     private void requestNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= 33
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(
@@ -854,6 +932,7 @@ public class MainActivity extends Activity {
                     suppressPairSpinnerCallback = false;
                     return;
                 }
+                if (position < 0 || position >= markets.length) return;
                 String chosen = markets[position];
                 if (!chosen.equals(selectedMarket)) {
                     selectedMarket = chosen;
@@ -872,6 +951,7 @@ public class MainActivity extends Activity {
                     suppressFilterSpinnerCallback = false;
                     return;
                 }
+                if (position < 0 || position >= filterOptions.size()) return;
                 selectedSignalFilter = filterOptions.get(position);
                 renderSignalsList();
             }
@@ -971,7 +1051,7 @@ public class MainActivity extends Activity {
             marketDataProvider.requestCandles(pair, selectedTimeframe, new MarketDataManager.MarketDataCallback() {
                 @Override
                 public void onCandlesReceived(List<Candle> candles) {
-                    runOnUiThread(() -> {
+                    runOnUiThreadSafe(() -> {
                         if (candles != null && !candles.isEmpty()) {
                             latestCandlesByPair.put(pair, new ArrayList<>(candles));
                             refreshWatchlistUI();
@@ -1055,7 +1135,7 @@ public class MainActivity extends Activity {
                     if (candles == null || candles.isEmpty()) return;
                     Signal sig = SignalEngine.analyze(pair, selectedTimeframe, candles);
                     if (sig != null) {
-                        runOnUiThread(() -> {
+                        runOnUiThreadSafe(() -> {
                             collectedSignalsByPair.put(pair, sig);
                             if (latestPreviewSignal == null || pair.equals(selectedMarket)) {
                                 latestPreviewSignal = sig;
@@ -1202,7 +1282,7 @@ public class MainActivity extends Activity {
     }
 
     private void selectTimeframe(String tf) {
-        if (tf.equals(selectedTimeframe)) return;
+        if (tf == null || tf.equals(selectedTimeframe)) return;
         selectedTimeframe = tf;
         if (latestTfPillText != null) {
             latestTfPillText.setText(tf);
@@ -1529,17 +1609,14 @@ public class MainActivity extends Activity {
     private void updateTimeAndSessions() {
         Date now = new Date();
 
-        SimpleDateFormat timeFormat = new SimpleDateFormat("HH:mm:ss", Locale.ENGLISH);
-        timeFormat.setTimeZone(TimeZone.getTimeZone("Africa/Johannesburg"));
-
-        SimpleDateFormat dateFormat = new SimpleDateFormat("EEEE • dd MMMM yyyy", Locale.ENGLISH);
-        dateFormat.setTimeZone(TimeZone.getTimeZone("Africa/Johannesburg"));
+        String timeStr = SAST_TIME_FMT.get().format(now);
+        String dateStr = SAST_DATE_FMT.get().format(now).toUpperCase(Locale.ENGLISH);
 
         if (clockText != null) {
-            clockText.setText(timeFormat.format(now) + " SAST");
+            clockText.setText(timeStr + " SAST");
         }
         if (dateText != null) {
-            dateText.setText(dateFormat.format(now).toUpperCase(Locale.ENGLISH));
+            dateText.setText(dateStr);
         }
 
         boolean open = isForexMarketOpen(now);
@@ -1579,14 +1656,14 @@ public class MainActivity extends Activity {
 
         lastForexOpen = open;
 
-        updateSession(sydneySessionText, "SYDNEY", "Australia/Sydney", 8, 17);
-        updateSession(tokyoSessionText, "TOKYO", "Asia/Tokyo", 9, 18);
-        updateSession(londonSessionText, "LONDON", "Europe/London", 8, 17);
-        updateSession(newYorkSessionText, "NEW YORK", "America/New_York", 8, 17);
+        updateSession(sydneySessionText, "SYDNEY", "Australia/Sydney", 8, 17, now);
+        updateSession(tokyoSessionText, "TOKYO", "Asia/Tokyo", 9, 18, now);
+        updateSession(londonSessionText, "LONDON", "Europe/London", 8, 17, now);
+        updateSession(newYorkSessionText, "NEW YORK", "America/New_York", 8, 17, now);
     }
 
     private boolean isForexMarketOpen(Date date) {
-        Calendar ny = Calendar.getInstance(TimeZone.getTimeZone("America/New_York"), Locale.ENGLISH);
+        Calendar ny = Calendar.getInstance(NY_TZ, Locale.ENGLISH);
         ny.setTime(date);
 
         int day = ny.get(Calendar.DAY_OF_WEEK);
@@ -1598,10 +1675,18 @@ public class MainActivity extends Activity {
         return true;
     }
 
-    private void updateSession(TextView view, String name, String zone, int openHour, int closeHour) {
+    private void updateSession(
+            TextView view,
+            String name,
+            String zoneId,
+            int openHour,
+            int closeHour,
+            Date now
+    ) {
         if (view == null) return;
-        Calendar local = Calendar.getInstance(TimeZone.getTimeZone(zone), Locale.ENGLISH);
-        local.setTime(new Date());
+        TimeZone zone = TimeZone.getTimeZone(zoneId);
+        Calendar local = Calendar.getInstance(zone, Locale.ENGLISH);
+        local.setTime(now);
 
         int day = local.get(Calendar.DAY_OF_WEEK);
         int minutes = local.get(Calendar.HOUR_OF_DAY) * 60 + local.get(Calendar.MINUTE);
@@ -1609,12 +1694,12 @@ public class MainActivity extends Activity {
         boolean weekend = day == Calendar.SATURDAY || day == Calendar.SUNDAY;
         boolean open = !weekend && minutes >= openHour * 60 && minutes < closeHour * 60;
 
-        SimpleDateFormat format = new SimpleDateFormat("HH:mm", Locale.ENGLISH);
-        format.setTimeZone(TimeZone.getTimeZone(zone));
-        String localTime = format.format(new Date());
+        SimpleDateFormat hm = HM_FMT.get();
+        hm.setTimeZone(zone);
+        String localTime = hm.format(now);
 
-        format.setTimeZone(TimeZone.getTimeZone("Africa/Johannesburg"));
-        String sastTime = format.format(new Date());
+        hm.setTimeZone(SAST_TZ);
+        String sastTime = hm.format(now);
 
         view.setText("●  " + name + "     " + (open ? "OPEN" : "CLOSED")
                 + "\n    Local " + localTime + "  •  SAST " + sastTime);
@@ -1651,7 +1736,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onCandles(String symbol, String timeframe, List<Candle> candles) {
-                runOnUiThread(() -> {
+                runOnUiThreadSafe(() -> {
                     if (candles != null && !candles.isEmpty()) {
                         latestCandlesByPair.put(symbol, new ArrayList<>(candles));
                         refreshWatchlistUI();
@@ -1669,7 +1754,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onSignal(Signal signal) {
-                runOnUiThread(() -> {
+                runOnUiThreadSafe(() -> {
                     if (signal == null) return;
                     collectedSignalsByPair.put(signal.getSymbol(), signal);
                     if (latestPreviewSignal == null || selectedMarket.equals(signal.getSymbol())) {
@@ -1698,7 +1783,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onError(String message) {
-                runOnUiThread(() -> {
+                runOnUiThreadSafe(() -> {
                     cancelMtfWatchdog();
                     mtfGeneration++;
                     mtfScanning = false;
@@ -1756,15 +1841,6 @@ public class MainActivity extends Activity {
         if (isForexMarketOpen(new Date()) && notificationsEnabled) {
             signalAlertCoordinator.start();
         }
-
-        requestChartCandles();
-        refreshWatchlistSnapshot();
-
-        if (isForexMarketOpen(new Date())) {
-            requestCurrentSignal();
-        } else {
-            showMarketClosedState();
-        }
     }
 
     private void requestChartCandles() {
@@ -1776,7 +1852,7 @@ public class MainActivity extends Activity {
         marketDataProvider.requestCandles(market, timeframe, new MarketDataManager.MarketDataCallback() {
             @Override
             public void onCandlesReceived(List<Candle> candles) {
-                runOnUiThread(() -> {
+                runOnUiThreadSafe(() -> {
                     if (candles != null && !candles.isEmpty()) {
                         latestCandlesByPair.put(market, new ArrayList<>(candles));
                         refreshWatchlistUI();
@@ -1813,7 +1889,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPriceReceived(double price) {
-                runOnUiThread(() -> {
+                runOnUiThreadSafe(() -> {
                     if (market.equals(selectedMarket) && isFinite(price)) {
                         String formatted = formatPrice(market, price);
                         if (priceText != null) priceText.setText("PRICE  " + formatted);
@@ -1824,7 +1900,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onError(String message) {
-                runOnUiThread(() -> {
+                runOnUiThreadSafe(() -> {
                     if (market.equals(selectedMarket) && timeframe.equals(selectedTimeframe) && nextMarketText != null) {
                         nextMarketText.setText("CHART ERROR • " + (message == null ? "UNKNOWN ERROR" : message));
                         nextMarketText.setTextColor(RED);
@@ -1883,7 +1959,7 @@ public class MainActivity extends Activity {
 
         final int activeGeneration = mtfGeneration;
         mtfWatchdogRunnable = () -> {
-            if (mtfScanning && activeGeneration == mtfGeneration) {
+            if (isActivityActive() && mtfScanning && activeGeneration == mtfGeneration) {
                 finishMtfWithWait("SCAN TIMED OUT");
             }
         };
@@ -1893,35 +1969,35 @@ public class MainActivity extends Activity {
         resetTradeStyleDisplay();
 
         if (mtfConfluenceText != null) {
-            mtfConfluenceText.setText("MTF CONFLUENCE • SCANNING 1/6");
+            mtfConfluenceText.setText("MTF CONFLUENCE • SCANNING 1/" + timeframes.length);
             mtfConfluenceText.setTextColor(YELLOW);
         }
 
-        requestNextMtfTimeframe(market);
+        requestNextMtfTimeframe(market, activeGeneration);
     }
 
-    private void requestNextMtfTimeframe(String market) {
-        if (!mtfScanning) return;
+    private void requestNextMtfTimeframe(String market, int scanGeneration) {
+        if (!mtfScanning || scanGeneration != mtfGeneration) return;
         if (!isForexMarketOpen(new Date()) || !market.equals(selectedMarket)) {
             finishMtfWithWait("MARKET OR SELECTION CHANGED");
             return;
         }
         if (mtfRequestIndex >= timeframes.length) {
-            finishMtfAnalysis();
+            finishMtfAnalysis(scanGeneration);
             return;
         }
 
-        final int scanGeneration = mtfGeneration;
         final String timeframe = timeframes[mtfRequestIndex];
 
         if (mtfConfluenceText != null) {
-            mtfConfluenceText.setText("MTF CONFLUENCE • SCANNING " + (mtfRequestIndex + 1) + "/6 • " + timeframe);
+            mtfConfluenceText.setText("MTF CONFLUENCE • SCANNING "
+                    + (mtfRequestIndex + 1) + "/" + timeframes.length + " • " + timeframe);
         }
 
         marketDataProvider.requestCandles(market, timeframe, new MarketDataManager.MarketDataCallback() {
             @Override
             public void onCandlesReceived(List<Candle> candles) {
-                runOnUiThread(() -> {
+                runOnUiThreadSafe(() -> {
                     if (!mtfScanning || scanGeneration != mtfGeneration || !market.equals(selectedMarket)) return;
 
                     MultiTimeframeEngine.TimeframeResult result =
@@ -1937,16 +2013,16 @@ public class MainActivity extends Activity {
                     mtfRequestIndex++;
 
                     if (mtfRequestIndex < timeframes.length) {
-                        requestNextMtfTimeframe(market);
+                        requestNextMtfTimeframe(market, scanGeneration);
                     } else {
-                        finishMtfAnalysis();
+                        finishMtfAnalysis(scanGeneration);
                     }
                 });
             }
 
             @Override
             public void onPriceReceived(double price) {
-                runOnUiThread(() -> {
+                runOnUiThreadSafe(() -> {
                     if (scanGeneration == mtfGeneration && market.equals(selectedMarket) && isFinite(price) && priceText != null) {
                         priceText.setText("PRICE  " + formatPrice(market, price));
                     }
@@ -1955,7 +2031,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onError(String message) {
-                runOnUiThread(() -> {
+                runOnUiThreadSafe(() -> {
                     if (!mtfScanning || scanGeneration != mtfGeneration || !market.equals(selectedMarket)) return;
 
                     MultiTimeframeEngine.TimeframeResult result =
@@ -1967,9 +2043,9 @@ public class MainActivity extends Activity {
                     mtfRequestIndex++;
 
                     if (mtfRequestIndex < timeframes.length) {
-                        requestNextMtfTimeframe(market);
+                        requestNextMtfTimeframe(market, scanGeneration);
                     } else {
-                        finishMtfAnalysis();
+                        finishMtfAnalysis(scanGeneration);
                     }
                 });
             }
@@ -1999,7 +2075,8 @@ public class MainActivity extends Activity {
         return true;
     }
 
-    private void finishMtfAnalysis() {
+    private void finishMtfAnalysis(int scanGeneration) {
+        if (scanGeneration != mtfGeneration) return;
         cancelMtfWatchdog();
         mtfScanning = false;
 
@@ -2404,8 +2481,10 @@ public class MainActivity extends Activity {
         fullscreenChartOverlay.addView(exitButton, exitParams);
 
         FrameLayout content = findViewById(android.R.id.content);
-        content.addView(fullscreenChartOverlay, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (content != null) {
+            content.addView(fullscreenChartOverlay, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
 
         int immersiveFlags = View.SYSTEM_UI_FLAG_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
@@ -2416,7 +2495,7 @@ public class MainActivity extends Activity {
 
         decorView.setSystemUiVisibility(immersiveFlags);
         fullscreenChart = true;
-        setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
         fullscreenChartOverlay.requestFocus();
     }
 
@@ -2429,7 +2508,9 @@ public class MainActivity extends Activity {
 
         if (fullscreenChartOverlay != null) {
             FrameLayout content = findViewById(android.R.id.content);
-            content.removeView(fullscreenChartOverlay);
+            if (content != null) {
+                content.removeView(fullscreenChartOverlay);
+            }
             fullscreenChartOverlay = null;
         }
 
@@ -2471,10 +2552,12 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        activityStarted = false;
         cancelMtfWatchdog();
         mtfGeneration++;
-        clockHandler.removeCallbacks(clockRunnable);
-        chartRefreshHandler.removeCallbacks(chartRefreshRunnable);
+        mainHandler.removeCallbacksAndMessages(null);
+        clockHandler.removeCallbacksAndMessages(null);
+        chartRefreshHandler.removeCallbacksAndMessages(null);
 
         if (signalAlertCoordinator != null) signalAlertCoordinator.stop();
         if (backgroundScanner != null) backgroundScanner.stop();
@@ -2487,19 +2570,26 @@ public class MainActivity extends Activity {
     private static class SparklineView extends View {
         private final List<Double> values = new ArrayList<>();
         private final Paint linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path sparkPath = new Path();
         private int strokeColor = Color.rgb(16, 185, 110);
 
         SparklineView(Context context) {
             super(context);
+            float density = context.getResources().getDisplayMetrics().density;
             linePaint.setStyle(Paint.Style.STROKE);
-            linePaint.setStrokeWidth(4f);
+            linePaint.setStrokeWidth(Math.max(2f, 1.5f * density));
             linePaint.setStrokeCap(Paint.Cap.ROUND);
+            linePaint.setStrokeJoin(Paint.Join.ROUND);
         }
 
         void setSeries(List<Double> series, int color) {
             values.clear();
             if (series != null) {
-                values.addAll(series);
+                for (Double item : series) {
+                    if (item != null && !Double.isNaN(item) && !Double.isInfinite(item)) {
+                        values.add(item);
+                    }
+                }
             }
             strokeColor = color;
             invalidate();
@@ -2508,30 +2598,43 @@ public class MainActivity extends Activity {
         @Override
         protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
-            if (values.size() < 2) return;
+            int count = values.size();
+            if (count < 2) return;
 
-            double min = Double.MAX_VALUE;
-            double max = -Double.MAX_VALUE;
-            for (double v : values) {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+
+            double min = Double.POSITIVE_INFINITY;
+            double max = Double.NEGATIVE_INFINITY;
+            for (int i = 0; i < count; i++) {
+                double v = values.get(i);
                 if (v < min) min = v;
                 if (v > max) max = v;
             }
-            double span = (max - min) == 0 ? 1.0 : (max - min);
+            if (!Double.isFinite(min) || !Double.isFinite(max)) return;
+
+            double span = (max - min) == 0.0 ? 1.0 : (max - min);
 
             linePaint.setColor(strokeColor);
-            Path path = new Path();
-            float w = getWidth();
-            float h = getHeight();
-            float pad = 4f;
+            sparkPath.reset();
 
-            for (int i = 0; i < values.size(); i++) {
-                float x = (i / (float) (values.size() - 1)) * (w - pad * 2f) + pad;
+            float density = getResources().getDisplayMetrics().density;
+            float pad = 2f * density;
+            float usableW = Math.max(1f, w - pad * 2f);
+            float usableH = Math.max(1f, h - pad * 2f);
+
+            for (int i = 0; i < count; i++) {
+                float x = (i / (float) (count - 1)) * usableW + pad;
                 float norm = (float) ((values.get(i) - min) / span);
-                float y = h - pad - norm * (h - pad * 2f);
-                if (i == 0) path.moveTo(x, y);
-                else path.lineTo(x, y);
+                float y = h - pad - norm * usableH;
+                if (i == 0) {
+                    sparkPath.moveTo(x, y);
+                } else {
+                    sparkPath.lineTo(x, y);
+                }
             }
-            canvas.drawPath(path, linePaint);
+            canvas.drawPath(sparkPath, linePaint);
         }
     }
 }
