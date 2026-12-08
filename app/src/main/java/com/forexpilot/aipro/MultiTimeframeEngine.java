@@ -1,10 +1,17 @@
 package com.forexpilot.aipro;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 public class MultiTimeframeEngine {
 
     private static final int EXPECTED_TIMEFRAMES = 6;
+
+    private static final String[] ORDERED_TIMEFRAMES = {
+            "5M", "15M", "30M", "1H", "4H", "1D"
+    };
 
     public static class TimeframeResult {
 
@@ -21,9 +28,10 @@ public class MultiTimeframeEngine {
                 double rsi,
                 double atr
         ) {
-            this.timeframe = timeframe;
-            this.direction = direction;
-            this.trend = trend;
+            this.timeframe = normalizeTimeframe(timeframe);
+            this.direction = direction == null ? Signal.Direction.WAIT : direction;
+            this.trend = (trend == null || trend.trim().isEmpty())
+                    ? "UNKNOWN" : trend.trim();
             this.rsi = rsi;
             this.atr = atr;
         }
@@ -64,11 +72,11 @@ public class MultiTimeframeEngine {
                 Signal.Direction direction,
                 int strength
         ) {
-            this.buyCount = buyCount;
-            this.sellCount = sellCount;
-            this.waitCount = waitCount;
-            this.direction = direction;
-            this.strength = strength;
+            this.buyCount = Math.max(0, buyCount);
+            this.sellCount = Math.max(0, sellCount);
+            this.waitCount = Math.max(0, waitCount);
+            this.direction = direction == null ? Signal.Direction.WAIT : direction;
+            this.strength = Math.max(0, strength);
         }
 
         public int getBuyCount() {
@@ -101,22 +109,13 @@ public class MultiTimeframeEngine {
             String timeframe,
             List<Candle> candles
     ) {
+        String safeTf = normalizeTimeframe(timeframe);
 
-        if (timeframe == null) {
-            timeframe = "UNKNOWN";
-        }
-
-        Signal signal =
-                SignalEngine.analyze(
-                        symbol,
-                        timeframe,
-                        candles
-                );
+        Signal signal = SignalEngine.analyze(symbol, safeTf, candles);
 
         if (signal == null) {
-
             return new TimeframeResult(
-                    timeframe,
+                    safeTf,
                     Signal.Direction.WAIT,
                     "UNKNOWN",
                     Double.NaN,
@@ -125,7 +124,7 @@ public class MultiTimeframeEngine {
         }
 
         return new TimeframeResult(
-                timeframe,
+                safeTf,
                 signal.getDirection(),
                 signal.getTrend(),
                 signal.getRsi(),
@@ -136,10 +135,7 @@ public class MultiTimeframeEngine {
     public static ConfluenceResult calculateConfluence(
             List<TimeframeResult> results
     ) {
-
-        if (results == null
-                || results.isEmpty()) {
-
+        if (results == null || results.isEmpty()) {
             return new ConfluenceResult(
                     0,
                     0,
@@ -149,51 +145,35 @@ public class MultiTimeframeEngine {
             );
         }
 
-        int buyCount = 0;
-        int sellCount = 0;
-        int waitCount = 0;
+        Map<String, TimeframeResult> uniqueByTf = new LinkedHashMap<>();
+        int nullCount = 0;
 
         for (TimeframeResult result : results) {
-
             if (result == null) {
-                waitCount++;
+                nullCount++;
                 continue;
             }
+            String tfKey = normalizeTimeframe(result.getTimeframe());
+            uniqueByTf.put(tfKey, result);
+        }
 
-            Signal.Direction direction =
-                    result.getDirection();
+        int buyCount = 0;
+        int sellCount = 0;
+        int waitCount = nullCount;
 
+        for (TimeframeResult result : uniqueByTf.values()) {
+            Signal.Direction direction = result.getDirection();
             if (direction == Signal.Direction.BUY) {
-
                 buyCount++;
-
-            } else if (
-                    direction == Signal.Direction.SELL
-            ) {
-
+            } else if (direction == Signal.Direction.SELL) {
                 sellCount++;
-
             } else {
-
                 waitCount++;
             }
         }
 
-        /*
-         * The app is designed around six timeframes:
-         *
-         * 5M
-         * 15M
-         * 30M
-         * 1H
-         * 4H
-         * 1D
-         *
-         * Do not claim full confluence until all six
-         * timeframes have returned a result.
-         */
-        if (results.size() < EXPECTED_TIMEFRAMES) {
-
+        boolean hasAllSix = hasAllExpectedTimeframes(uniqueByTf);
+        if (!hasAllSix || uniqueByTf.size() < EXPECTED_TIMEFRAMES) {
             return new ConfluenceResult(
                     buyCount,
                     sellCount,
@@ -203,55 +183,17 @@ public class MultiTimeframeEngine {
             );
         }
 
-        Signal.Direction direction =
-                Signal.Direction.WAIT;
-
+        Signal.Direction direction = Signal.Direction.WAIT;
         int strength = 0;
 
-        /*
-         * Strong BUY:
-         *
-         * At least 4 of 6 timeframes BUY
-         * and BUY must clearly exceed SELL.
-         */
-        if (buyCount >= 4
-                && buyCount > sellCount) {
-
-            direction =
-                    Signal.Direction.BUY;
-
-            strength =
-                    calculateStrength(
-                            buyCount,
-                            EXPECTED_TIMEFRAMES
-                    );
-
-        /*
-         * Strong SELL:
-         *
-         * At least 4 of 6 timeframes SELL
-         * and SELL must clearly exceed BUY.
-         */
-        } else if (
-                sellCount >= 4
-                        && sellCount > buyCount
-        ) {
-
-            direction =
-                    Signal.Direction.SELL;
-
-            strength =
-                    calculateStrength(
-                            sellCount,
-                            EXPECTED_TIMEFRAMES
-                    );
+        if (buyCount >= 4 && buyCount > sellCount) {
+            direction = Signal.Direction.BUY;
+            strength = calculateStrength(buyCount, EXPECTED_TIMEFRAMES);
+        } else if (sellCount >= 4 && sellCount > buyCount) {
+            direction = Signal.Direction.SELL;
+            strength = calculateStrength(sellCount, EXPECTED_TIMEFRAMES);
         }
 
-        /*
-         * Anything below 4/6 remains WAIT.
-         *
-         * This deliberately reduces weak signals.
-         */
         return new ConfluenceResult(
                 buyCount,
                 sellCount,
@@ -261,33 +203,47 @@ public class MultiTimeframeEngine {
         );
     }
 
+    private static boolean hasAllExpectedTimeframes(
+            Map<String, TimeframeResult> uniqueByTf
+    ) {
+        for (String tf : ORDERED_TIMEFRAMES) {
+            if (!uniqueByTf.containsKey(tf)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static int calculateStrength(
             int directionalCount,
             int totalTimeframes
     ) {
-
-        if (totalTimeframes <= 0) {
+        if (totalTimeframes <= 0 || directionalCount <= 0) {
             return 0;
         }
 
-        double percentage =
-                ((double) directionalCount
-                        / totalTimeframes)
-                        * 100.0;
-
-        /*
-         * 6/6 = 100%  -> strength 5
-         * 5/6 = 83%   -> strength 5
-         * 4/6 = 66%   -> strength 4
-         */
-        if (percentage >= 83.0) {
+        if (directionalCount >= 5) {
             return 5;
         }
 
-        if (percentage >= 66.0) {
+        if (directionalCount == 4) {
             return 4;
         }
 
+        double ratio = (double) directionalCount / (double) totalTimeframes;
+        if (ratio >= 0.83d) {
+            return 5;
+        }
+        if (ratio >= 0.66d) {
+            return 4;
+        }
         return 0;
+    }
+
+    private static String normalizeTimeframe(String timeframe) {
+        if (timeframe == null || timeframe.trim().isEmpty()) {
+            return "UNKNOWN";
+        }
+        return timeframe.trim().toUpperCase(Locale.US);
     }
 }
