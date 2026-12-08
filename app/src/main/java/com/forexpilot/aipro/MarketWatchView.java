@@ -157,8 +157,11 @@ public class MarketWatchView extends ScrollView {
         marketRows = new LinearLayout(activity);
         marketRows.setOrientation(LinearLayout.VERTICAL);
 
-        buildHeader();
+                buildHeader();
         buildMarketRows();
+
+        // Start the first scan after the view is created.
+        handler.post(this::refreshMarkets);
     }
 
     private void buildHeader() {
