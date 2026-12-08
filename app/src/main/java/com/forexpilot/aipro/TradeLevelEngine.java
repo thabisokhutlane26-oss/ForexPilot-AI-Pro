@@ -12,31 +12,31 @@ public final class TradeLevelEngine {
             double entry,
             double atr
     ) {
-        if (!isFinite(entry)
-                || !isFinite(atr)
-                || entry <= 0.0
-                || atr <= 0.0
+        if (!isFinitePositive(entry)
+                || !isFinitePositive(atr)
                 || direction == null) {
             return Double.NaN;
         }
 
         double stopDistance = atr * ATR_STOP_MULTIPLIER;
 
-        if (!isFinite(stopDistance) || stopDistance <= 0.0) {
+        if (!isFinitePositive(stopDistance)) {
             return Double.NaN;
         }
 
         if (direction == Signal.Direction.BUY) {
+            // Require meaningful distance so stopLoss stays strictly below entry in IEEE-754 float/double.
+            if (stopDistance >= entry) {
+                return Double.NaN;
+            }
             double stopLoss = entry - stopDistance;
-
-            return isFinite(stopLoss) && stopLoss > 0.0
+            return isFinitePositive(stopLoss) && stopLoss < entry
                     ? stopLoss : Double.NaN;
         }
 
         if (direction == Signal.Direction.SELL) {
             double stopLoss = entry + stopDistance;
-
-            return isFinite(stopLoss) && stopLoss > entry
+            return isFinitePositive(stopLoss) && stopLoss > entry
                     ? stopLoss : Double.NaN;
         }
 
@@ -74,12 +74,9 @@ public final class TradeLevelEngine {
             double riskMultiple
     ) {
         if (direction == null
-                || !isFinite(entry)
-                || !isFinite(stopLoss)
-                || !isFinite(riskMultiple)
-                || entry <= 0.0
-                || stopLoss <= 0.0
-                || riskMultiple <= 0.0) {
+                || !isFinitePositive(entry)
+                || !isFinitePositive(stopLoss)
+                || !isFinitePositive(riskMultiple)) {
             return Double.NaN;
         }
 
@@ -89,27 +86,23 @@ public final class TradeLevelEngine {
             if (stopLoss >= entry) {
                 return Double.NaN;
             }
-
             risk = entry - stopLoss;
-
         } else if (direction == Signal.Direction.SELL) {
             if (stopLoss <= entry) {
                 return Double.NaN;
             }
-
             risk = stopLoss - entry;
-
         } else {
             return Double.NaN;
         }
 
-        if (!isFinite(risk) || risk <= 0.0) {
+        if (!isFinitePositive(risk)) {
             return Double.NaN;
         }
 
         double reward = risk * riskMultiple;
 
-        if (!isFinite(reward) || reward <= 0.0) {
+        if (!isFinitePositive(reward)) {
             return Double.NaN;
         }
 
@@ -117,15 +110,24 @@ public final class TradeLevelEngine {
                 ? entry + reward
                 : entry - reward;
 
-        if (!isFinite(target) || target <= 0.0) {
+        if (!isFinitePositive(target)) {
+            return Double.NaN;
+        }
+
+        if (direction == Signal.Direction.BUY && target <= entry) {
+            return Double.NaN;
+        }
+
+        if (direction == Signal.Direction.SELL && target >= entry) {
             return Double.NaN;
         }
 
         return target;
     }
 
-    private static boolean isFinite(double value) {
+    private static boolean isFinitePositive(double value) {
         return !Double.isNaN(value)
-                && !Double.isInfinite(value);
+                && !Double.isInfinite(value)
+                && value > 0.0;
     }
 }
