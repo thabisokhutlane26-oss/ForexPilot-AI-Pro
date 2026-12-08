@@ -55,6 +55,13 @@ public class MultiTimeframeEngine {
         public double getAtr() {
             return atr;
         }
+
+        public boolean hasValidIndicators() {
+            return !Double.isNaN(rsi) && !Double.isInfinite(rsi)
+                    && rsi >= 0.0 && rsi <= 100.0
+                    && !Double.isNaN(atr) && !Double.isInfinite(atr)
+                    && atr > 0.0;
+        }
     }
 
     public static class ConfluenceResult {
@@ -154,7 +161,12 @@ public class MultiTimeframeEngine {
                 continue;
             }
             String tfKey = normalizeTimeframe(result.getTimeframe());
-            uniqueByTf.put(tfKey, result);
+            TimeframeResult existing = uniqueByTf.get(tfKey);
+            if (existing == null
+                    || (existing.getDirection() == Signal.Direction.WAIT
+                    && result.getDirection() != Signal.Direction.WAIT)) {
+                uniqueByTf.put(tfKey, result);
+            }
         }
 
         int buyCount = 0;
