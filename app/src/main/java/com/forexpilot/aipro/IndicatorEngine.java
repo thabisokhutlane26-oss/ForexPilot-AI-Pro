@@ -1,4 +1,3 @@
-
 package com.forexpilot.aipro;
 
 import java.util.List;
@@ -30,9 +29,16 @@ public final class IndicatorEngine {
             }
 
             total += candle.getClose();
+            if (!isFinite(total)) {
+                return Double.NaN;
+            }
         }
 
         double value = total / period;
+        if (!isFinite(value)) {
+            return Double.NaN;
+        }
+
         double multiplier = 2.0 / (period + 1.0);
 
         for (int i = period; i < candles.size(); i++) {
@@ -43,7 +49,15 @@ public final class IndicatorEngine {
                 return Double.NaN;
             }
 
-            value += (candle.getClose() - value) * multiplier;
+            double delta = candle.getClose() - value;
+            if (!isFinite(delta)) {
+                return Double.NaN;
+            }
+
+            value += delta * multiplier;
+            if (!isFinite(value)) {
+                return Double.NaN;
+            }
         }
 
         return validResult(value);
@@ -71,8 +85,10 @@ public final class IndicatorEngine {
                 return Double.NaN;
             }
 
-            double change =
-                    current.getClose() - previous.getClose();
+            double change = current.getClose() - previous.getClose();
+            if (!isFinite(change)) {
+                return Double.NaN;
+            }
 
             if (change > 0.0) {
                 gains += change;
@@ -83,6 +99,15 @@ public final class IndicatorEngine {
 
         double averageGain = gains / period;
         double averageLoss = losses / period;
+
+        if (!isFinite(averageGain)
+                || !isFinite(averageLoss)
+                || averageGain < 0.0
+                || averageLoss < 0.0) {
+            return Double.NaN;
+        }
+
+        long weight = period - 1L;
 
         for (int i = period + 1;
              i < candles.size();
@@ -96,19 +121,23 @@ public final class IndicatorEngine {
                 return Double.NaN;
             }
 
-            double change =
-                    current.getClose() - previous.getClose();
+            double change = current.getClose() - previous.getClose();
+            if (!isFinite(change)) {
+                return Double.NaN;
+            }
 
             double gain = Math.max(change, 0.0);
             double loss = Math.max(-change, 0.0);
 
-            averageGain =
-                    ((averageGain * (period - 1)) + gain)
-                            / period;
+            averageGain = ((averageGain * weight) + gain) / period;
+            averageLoss = ((averageLoss * weight) + loss) / period;
 
-            averageLoss =
-                    ((averageLoss * (period - 1)) + loss)
-                            / period;
+            if (!isFinite(averageGain)
+                    || !isFinite(averageLoss)
+                    || averageGain < 0.0
+                    || averageLoss < 0.0) {
+                return Double.NaN;
+            }
         }
 
         // A completely flat market has neutral RSI.
@@ -124,11 +153,12 @@ public final class IndicatorEngine {
             return 0.0;
         }
 
-        double relativeStrength =
-                averageGain / averageLoss;
+        double relativeStrength = averageGain / averageLoss;
+        if (!isFinite(relativeStrength)) {
+            return Double.NaN;
+        }
 
-        double result =
-                100.0 - (100.0 / (1.0 + relativeStrength));
+        double result = 100.0 - (100.0 / (1.0 + relativeStrength));
 
         if (!isFinite(result)) {
             return Double.NaN;
@@ -160,10 +190,17 @@ public final class IndicatorEngine {
             }
 
             totalTrueRange += trueRange;
+            if (!isFinite(totalTrueRange)) {
+                return Double.NaN;
+            }
         }
 
-        double averageTrueRange =
-                totalTrueRange / period;
+        double averageTrueRange = totalTrueRange / period;
+        if (!isFinite(averageTrueRange) || averageTrueRange < 0.0) {
+            return Double.NaN;
+        }
+
+        long weight = period - 1L;
 
         for (int i = period + 1;
              i < candles.size();
@@ -179,9 +216,11 @@ public final class IndicatorEngine {
             }
 
             // Wilder's smoothing method.
-            averageTrueRange =
-                    ((averageTrueRange * (period - 1))
-                            + range) / period;
+            averageTrueRange = ((averageTrueRange * weight) + range) / period;
+
+            if (!isFinite(averageTrueRange) || averageTrueRange < 0.0) {
+                return Double.NaN;
+            }
         }
 
         return validResult(averageTrueRange);
@@ -196,27 +235,17 @@ public final class IndicatorEngine {
             return Double.NaN;
         }
 
-        double highLow =
-                current.getHigh() - current.getLow();
-
-        double highPreviousClose =
-                Math.abs(
-                        current.getHigh()
-                                - previous.getClose()
-                );
-
-        double lowPreviousClose =
-                Math.abs(
-                        current.getLow()
-                                - previous.getClose()
-                );
+        double highLow = current.getHigh() - current.getLow();
+        double highPreviousClose = Math.abs(
+                current.getHigh() - previous.getClose()
+        );
+        double lowPreviousClose = Math.abs(
+                current.getLow() - previous.getClose()
+        );
 
         return Math.max(
                 highLow,
-                Math.max(
-                        highPreviousClose,
-                        lowPreviousClose
-                )
+                Math.max(highPreviousClose, lowPreviousClose)
         );
     }
 
