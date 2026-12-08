@@ -426,8 +426,7 @@ private void buildDashboard() {
     openCharts.setOnClickListener(
             v -> showPage(PAGE_CHARTS));
     home.addView(openCharts, params(5));
-        
-        
+                
     // CHARTS PAGE
     LinearLayout chartCard = createCard();
 
@@ -595,153 +594,149 @@ private void buildDashboard() {
 
     trade.addView(tradeCard, params(8));
 
-        // SETTINGS HUB
-        LinearLayout hubCard = createCard();
+            // SETTINGS HUB
+    LinearLayout hubCard = createCard();
 
-        hubCard.addView(createText(
-                "SETTINGS HUB", 19, WHITE, true));
+    hubCard.addView(createText(
+            "SETTINGS HUB", 19, WHITE, true));
 
-        hubCard.addView(createText(
-                "Open your tools and manage your trading workspace.",
-                12, MUTED, false), params(4));
+    hubCard.addView(createText(
+            "Open your tools and manage your trading workspace.",
+            12, MUTED, false), params(4));
 
-        Button marketWatchButton =
-                createButton("MARKET WATCH  →");
+    Button marketWatchButton =
+            createButton("MARKET WATCH  →");
 
-        marketWatchButton.setOnClickListener(v -> {
-            showPage(PAGE_MARKET_WATCH);
-            loadMarketWatch();
-        });
+    marketWatchButton.setOnClickListener(v -> {
+        showPage(PAGE_MARKET_WATCH);
+        loadMarketWatch();
+    });
+    hubCard.addView(marketWatchButton, params(8));
 
-        hubCard.addView(marketWatchButton, params(8));
+    Button historyButton =
+            createButton("SIGNAL HISTORY  →");
 
-        Button historyButton =
-                createButton("SIGNAL HISTORY  →");
+    historyButton.setOnClickListener(v -> {
+        showPage(PAGE_SIGNAL_HISTORY);
+        loadSignalHistory();
+    });
+    hubCard.addView(historyButton, params(7));
 
-        historyButton.setOnClickListener(v -> {
-            showPage(PAGE_SIGNAL_HISTORY);
-            loadSignalHistory();
-        });
+    Button analysisButton =
+            createButton("MARKET ANALYSIS  →");
 
-        hubCard.addView(historyButton, params(7));
+    analysisButton.setOnClickListener(
+            v -> showPage(PAGE_ANALYSIS));
+    hubCard.addView(analysisButton, params(7));
 
-        Button analysisButton =
-                createButton("MARKET ANALYSIS  →");
+    Button tradePlanButton =
+            createButton("TRADE PLAN  →");
 
-        analysisButton.setOnClickListener(
-                v -> showPage(PAGE_ANALYSIS));
+    tradePlanButton.setOnClickListener(
+            v -> showPage(PAGE_TRADE_PLAN));
+    hubCard.addView(tradePlanButton, params(7));
 
-        hubCard.addView(analysisButton, params(7));
+    settings.addView(hubCard, params(8));
 
-        Button tradePlanButton =
-                createButton("TRADE PLAN  →");
+    // APPEARANCE SETTINGS
+    LinearLayout appearanceCard = createCard();
 
-        tradePlanButton.setOnClickListener(
-                v -> showPage(PAGE_TRADE_PLAN));
+    appearanceCard.addView(createText(
+            "APPEARANCE", 18, WHITE, true));
 
-        hubCard.addView(tradePlanButton, params(7));
+    appearanceCard.addView(createText(
+            "Change the app color theme.",
+            12, MUTED, false), params(4));
 
-        settings.addView(hubCard, params(8));
+    themeButton = createButton("");
+    updateThemeButtonText();
 
-        // APPEARANCE SETTINGS
-        LinearLayout appearanceCard = createCard();
+    themeButton.setOnClickListener(
+            v -> toggleTheme());
 
-        appearanceCard.addView(createText(
-                "APPEARANCE", 18, WHITE, true));
+    appearanceCard.addView(themeButton, params(8));
+    settings.addView(appearanceCard, params(8));
 
-        appearanceCard.addView(createText(
-                "Change the app color theme.",
-                12, MUTED, false), params(4));
+    // MARKET SETTINGS
+    LinearLayout settingsCard = createCard();
 
-        themeButton = createButton("");
-        updateThemeButtonText();
+    settingsCard.addView(createText(
+            "MARKET SETTINGS", 18, WHITE, true));
 
-        themeButton.setOnClickListener(
-                v -> toggleTheme());
+    settingsCard.addView(createText(
+            "Default market: " + selectedMarket
+                    + "\nSelected timeframe: "
+                    + selectedTimeframe,
+            13, MUTED, false), params(8));
 
-        appearanceCard.addView(themeButton, params(8));
-        settings.addView(appearanceCard, params(8));
+    settings.addView(settingsCard, params(8));
 
-        // MARKET SETTINGS
-        LinearLayout settingsCard = createCard();
+    // FOREX SESSIONS • SAST
+    LinearLayout sessionsCard = createCard();
 
-        settingsCard.addView(createText(
-                "MARKET SETTINGS", 18, WHITE, true));
+    sessionsCard.addView(createText(
+            "FOREX SESSIONS • SAST",
+            17, WHITE, true));
 
-        settingsCard.addView(createText(
-                "Default market: " + selectedMarket
-                        + "\nSelected timeframe: "
-                        + selectedTimeframe,
-                13, MUTED, false), params(8));
+    sydneySessionText = createSessionRow("SYDNEY");
+    tokyoSessionText = createSessionRow("TOKYO");
+    londonSessionText = createSessionRow("LONDON");
+    newYorkSessionText = createSessionRow("NEW YORK");
 
-        settings.addView(settingsCard, params(8));
+    sessionsCard.addView(sydneySessionText, params(8));
+    sessionsCard.addView(tokyoSessionText, params(6));
+    sessionsCard.addView(londonSessionText, params(6));
+    sessionsCard.addView(newYorkSessionText, params(6));
 
-        // FOREX SESSIONS • SAST
-        LinearLayout sessionsCard = createCard();
+    settings.addView(sessionsCard, params(8));
 
-        sessionsCard.addView(createText(
-                "FOREX SESSIONS • SAST",
-                17, WHITE, true));
+    // ABOUT
+    LinearLayout aboutCard = createCard();
 
-        sydneySessionText = createSessionRow("SYDNEY");
-        tokyoSessionText = createSessionRow("TOKYO");
-        londonSessionText = createSessionRow("LONDON");
-        newYorkSessionText = createSessionRow("NEW YORK");
+    aboutCard.addView(createText(
+            "ABOUT FOREXPILOT AI PRO",
+            16, WHITE, true));
 
-        sessionsCard.addView(sydneySessionText, params(8));
-        sessionsCard.addView(tokyoSessionText, params(6));
-        sessionsCard.addView(londonSessionText, params(6));
-        sessionsCard.addView(newYorkSessionText, params(6));
+    aboutCard.addView(createText(
+            "Market scanner"
+                    + "\nMulti-timeframe confirmation"
+                    + "\nAutomatic trade-style selection"
+                    + "\nTrade planning tools"
+                    + "\n\nSignals are informational and are not "
+                    + "financial advice.",
+            13, MUTED, false), params(6));
 
-        settings.addView(sessionsCard, params(8));
+    settings.addView(aboutCard, params(8));
 
-        // ABOUT
-        LinearLayout aboutCard = createCard();
+    // MARKET WATCH SUBPAGE
+    addSettingsBackButton(
+            marketWatch, "MARKET WATCH");
 
-        aboutCard.addView(createText(
-                "ABOUT FOREXPILOT AI PRO",
-                16, WHITE, true));
+    marketWatchBody = new LinearLayout(this);
+    marketWatchBody.setOrientation(
+            LinearLayout.VERTICAL);
 
-        aboutCard.addView(createText(
-                "Market scanner"
-                        + "\nMulti-timeframe confirmation"
-                        + "\nAutomatic trade-style selection"
-                        + "\nTrade planning tools"
-                        + "\n\nSignals are informational and are not "
-                        + "financial advice.",
-                13, MUTED, false), params(6));
+    marketWatch.addView(
+            marketWatchBody, params(8));
 
-        settings.addView(aboutCard, params(8));
+    marketWatchBody.addView(createText(
+            "Open Market Watch to load market structure.",
+            13, MUTED, false));
 
-        // MARKET WATCH SUBPAGE
-        addSettingsBackButton(
-                marketWatch, "MARKET WATCH");
+    // SIGNAL HISTORY SUBPAGE
+    addSettingsBackButton(
+            signalHistory, "SIGNAL HISTORY");
 
-        marketWatchBody = new LinearLayout(this);
-        marketWatchBody.setOrientation(
-                LinearLayout.VERTICAL);
+    signalHistoryBody = new LinearLayout(this);
+    signalHistoryBody.setOrientation(
+            LinearLayout.VERTICAL);
 
-        marketWatch.addView(
-                marketWatchBody, params(8));
+    signalHistory.addView(
+            signalHistoryBody, params(8));
 
-        marketWatchBody.addView(createText(
-                "Open Market Watch to load market structure.",
-                13, MUTED, false));
-
-        // SIGNAL HISTORY SUBPAGE
-        addSettingsBackButton(
-                signalHistory, "SIGNAL HISTORY");
-
-        signalHistoryBody = new LinearLayout(this);
-        signalHistoryBody.setOrientation(
-                LinearLayout.VERTICAL);
-
-        signalHistory.addView(
-                signalHistoryBody, params(8));
-
-        signalHistoryBody.addView(createText(
-                "Confirmed signals will appear here.",
-                13, MUTED, false));
+    signalHistoryBody.addView(createText(
+            "Confirmed signals will appear here.",
+            13, MUTED, false));
 
         // BOTTOM NAVIGATION: THREE MAIN PAGES ONLY
         LinearLayout nav = new LinearLayout(this);
