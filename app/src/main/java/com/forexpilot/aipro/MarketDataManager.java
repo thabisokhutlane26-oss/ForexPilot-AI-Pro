@@ -1,3 +1,4 @@
+
 package com.forexpilot.aipro;
 
 import java.util.List;
@@ -48,7 +49,6 @@ public class MarketDataManager {
                     timeframe.trim(),
                     callback
             );
-
         } catch (RuntimeException error) {
             String message = error.getMessage();
 
@@ -57,6 +57,46 @@ public class MarketDataManager {
             }
 
             notifyError(callback, message);
+        }
+    }
+
+    public void requestQuote(
+            String symbol,
+            MarketQuoteProvider.QuoteCallback callback
+    ) {
+        if (callback == null) {
+            return;
+        }
+
+        if (symbol == null || symbol.trim().isEmpty()) {
+            callback.onQuoteError(
+                    symbol,
+                    "INVALID MARKET SYMBOL"
+            );
+            return;
+        }
+
+        if (!(provider instanceof MarketQuoteProvider)) {
+            callback.onQuoteError(
+                    symbol,
+                    "LIVE QUOTE PROVIDER NOT AVAILABLE"
+            );
+            return;
+        }
+
+        try {
+            ((MarketQuoteProvider) provider).requestQuote(
+                    symbol.trim(),
+                    callback
+            );
+        } catch (RuntimeException error) {
+            String message = error.getMessage();
+
+            if (message == null || message.trim().isEmpty()) {
+                message = "LIVE QUOTE REQUEST FAILED";
+            }
+
+            callback.onQuoteError(symbol, message);
         }
     }
 
