@@ -7,6 +7,11 @@ public final class AppConfig {
     }
 
     public static String getTwelveDataApiKey() {
-        return BuildConfig.TWELVE_DATA_API_KEY;
+        String key = BuildConfig.TWELVE_DATA_API_KEY;
+        return key == null ? "" : key.trim();
+    }
+
+    public static boolean hasTwelveDataApiKey() {
+        return !getTwelveDataApiKey().isEmpty();
     }
 }
