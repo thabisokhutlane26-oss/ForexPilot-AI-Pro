@@ -15,6 +15,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -46,6 +47,7 @@ public class MainActivity extends Activity {
 
     private static final int NOTIFICATION_PERMISSION_REQUEST = 4101;
     private static final long CHART_REFRESH_INTERVAL_MS = 60_000L;
+    private static final long MTF_SCAN_TIMEOUT_MS = 25_000L;
 
     // Pages:
     // 0 = HOME, 1 = CHARTS, 2 = SIGNALS, 3 = SETTINGS,
@@ -67,16 +69,28 @@ public class MainActivity extends Activity {
     private SignalAlertCoordinator signalAlertCoordinator;
     private SignalNotificationManager signalNotificationManager;
 
-    private final Handler chartRefreshHandler = new Handler();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Handler chartRefreshHandler = new Handler(Looper.getMainLooper());
+    private final Handler clockHandler = new Handler(Looper.getMainLooper());
+
+    private Runnable mtfWatchdogRunnable;
 
     private final Runnable chartRefreshRunnable = new Runnable() {
         @Override
         public void run() {
-            if (marketDataProvider != null && isForexMarketOpen(new Date())) {
+            if (marketDataProvider != null) {
                 requestChartCandles();
                 refreshWatchlistSnapshot();
             }
             chartRefreshHandler.postDelayed(this, CHART_REFRESH_INTERVAL_MS);
+        }
+    };
+
+    private final Runnable clockRunnable = new Runnable() {
+        @Override
+        public void run() {
+            updateTimeAndSessions();
+            clockHandler.postDelayed(this, 1000L);
         }
     };
 
@@ -95,7 +109,7 @@ public class MainActivity extends Activity {
     private TextView sydneySessionText, tokyoSessionText;
     private TextView londonSessionText, newYorkSessionText;
 
-    // Home 2x2 watch cards
+    // Home 2x2 watch cards & market cache
     private final Map<String, WatchCardRefs> watchCardMap = new LinkedHashMap<>();
     private final Map<String, List<Candle>> latestCandlesByPair = new LinkedHashMap<>();
     private final Map<String, Signal> collectedSignalsByPair = new LinkedHashMap<>();
@@ -111,6 +125,8 @@ public class MainActivity extends Activity {
     private TextView chartPriceText, chartDeltaText;
     private final List<Button> chartTfButtons = new ArrayList<>();
     private float chartZoomFactor = 1.0f;
+    private boolean suppressPairSpinnerCallback = false;
+    private boolean suppressFilterSpinnerCallback = false;
 
     // Signals screen
     private Spinner signalFilterSpinner;
@@ -127,10 +143,15 @@ public class MainActivity extends Activity {
     private TextView tradeStyleText, confidenceText;
     private TextView reviewTimeText, styleReasonText;
 
+    // Settings toggle labels
+    private TextView alertTileTitleView;
+    private TextView themeTileTitleView;
+
     private TradeStyleEngine.TradeStylePlan currentTradeStylePlan;
     private Signal latestConfirmedSignal;
+    private Signal latestPreviewSignal;
 
-    private Button scanButton, themeButton;
+    private Button scanButton;
     private SignalHistoryStore signalHistoryStore;
     private LinearLayout marketWatchBody, signalHistoryBody;
     private String lastSavedHistoryKey = "";
@@ -172,16 +193,8 @@ public class MainActivity extends Activity {
     private int WHITE, MUTED, GREEN, RED, YELLOW, BLUE, GOLD;
     private int FIELD_BACKGROUND, BUTTON_BACKGROUND;
 
+    private SharedPreferences preferences;
     private SharedPreferences chartPreferences;
-    private final Handler clockHandler = new Handler();
-
-    private final Runnable clockRunnable = new Runnable() {
-        @Override
-        public void run() {
-            updateTimeAndSessions();
-            clockHandler.postDelayed(this, 1000);
-        }
-    };
 
     private static class WatchCardRefs {
         TextView priceView;
@@ -194,7 +207,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        SharedPreferences preferences = getSharedPreferences(PREFS, MODE_PRIVATE);
+        preferences = getSharedPreferences(PREFS, MODE_PRIVATE);
         chartPreferences = getSharedPreferences(CHART_PREFS, MODE_PRIVATE);
 
         lightMode = preferences.getBoolean("light_mode", false);
@@ -256,15 +269,25 @@ public class MainActivity extends Activity {
     }
 
     private void toggleTheme() {
+        int pageBeforeRebuild = currentPage;
         lightMode = !lightMode;
-        getSharedPreferences(PREFS, MODE_PRIVATE)
-                .edit().putBoolean("light_mode", lightMode).apply();
+        if (preferences != null) {
+            preferences.edit().putBoolean("light_mode", lightMode).apply();
+        }
 
         applyThemeColors();
         buildDashboard();
+        showPage(pageBeforeRebuild);
         updateTimeAndSessions();
-        renderSignalsList();
         refreshWatchlistUI();
+        renderSignalsList();
+        syncLatestSignalCard();
+
+        if (pageBeforeRebuild == PAGE_MARKET_WATCH) {
+            loadMarketWatch();
+        } else if (pageBeforeRebuild == PAGE_SIGNAL_HISTORY) {
+            loadSignalHistory();
+        }
 
         if (marketDataProvider != null) {
             requestChartCandles();
@@ -276,6 +299,31 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void toggleAlerts() {
+        notificationsEnabled = !notificationsEnabled;
+        if (preferences != null) {
+            preferences.edit().putBoolean("notifications_enabled", notificationsEnabled).apply();
+        }
+
+        if (alertTileTitleView != null) {
+            alertTileTitleView.setText(notificationsEnabled ? "Alerts: ON" : "Alerts: OFF");
+        }
+
+        if (signalAlertCoordinator != null) {
+            if (notificationsEnabled && isForexMarketOpen(new Date())) {
+                signalAlertCoordinator.setMarket(selectedMarket);
+                signalAlertCoordinator.start();
+            } else {
+                signalAlertCoordinator.stop();
+            }
+        }
+
+        Toast.makeText(
+                this,
+                notificationsEnabled ? "Signal alerts enabled" : "Signal alerts paused",
+                Toast.LENGTH_SHORT).show();
+    }
+
     private void buildDashboard() {
         watchCardMap.clear();
         chartTfButtons.clear();
@@ -284,7 +332,7 @@ public class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BACKGROUND);
 
-        // TOP HEADER (ForexPilot AI PRO + Market Status + Bell + SAST clock)
+        // TOP HEADER
         LinearLayout topHeader = new LinearLayout(this);
         topHeader.setOrientation(LinearLayout.HORIZONTAL);
         topHeader.setGravity(Gravity.CENTER_VERTICAL);
@@ -372,6 +420,7 @@ public class MainActivity extends Activity {
         watchHeaderRow.addView(watchTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView livePricesLink = createText("Live Prices ›", 12, BLUE, true);
+        livePricesLink.setPadding(dp(6), dp(4), dp(2), dp(4));
         livePricesLink.setOnClickListener(v -> {
             showPage(PAGE_MARKET_WATCH);
             loadMarketWatch();
@@ -434,8 +483,8 @@ public class MainActivity extends Activity {
         levelsInlineRow.setOrientation(LinearLayout.HORIZONTAL);
 
         latestEntryText = createText("Entry: --", 12, WHITE, true);
-        latestSlText = createText("SL: --", 12, MUTED, false);
-        latestTpText = createText("TP: --", 12, MUTED, false);
+        latestSlText = createText("SL: --", 12, RED, true);
+        latestTpText = createText("TP: --", 12, GREEN, true);
 
         LinearLayout.LayoutParams slParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -464,7 +513,7 @@ public class MainActivity extends Activity {
 
         home.addView(latestSignalCard, params(10));
 
-        // Scan Markets Gold/Amber Button
+        // Scan Markets Gold Button
         scanButton = new Button(this);
         scanButton.setText("◎  Scan Markets");
         scanButton.setTextSize(15);
@@ -483,10 +532,12 @@ public class MainActivity extends Activity {
         pairSelectRow.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView backFromChart = createText("←  ", 18, WHITE, true);
+        backFromChart.setPadding(dp(2), dp(4), dp(6), dp(4));
         backFromChart.setOnClickListener(v -> showPage(PAGE_HOME));
         pairSelectRow.addView(backFromChart);
 
         chartPairSpinner = createSpinner(markets);
+        suppressPairSpinnerCallback = true;
         chartPairSpinner.setSelection(indexOf(markets, selectedMarket));
         pairSelectRow.addView(chartPairSpinner, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -503,7 +554,7 @@ public class MainActivity extends Activity {
         chartPriceText = createText("--", 26, WHITE, true);
         priceRow.addView(chartPriceText);
 
-        chartDeltaText = createText("  +0.00%", 13, GREEN, true);
+        chartDeltaText = createText("  +0.000%", 13, GREEN, true);
         priceRow.addView(chartDeltaText);
         chartTopBar.addView(priceRow, params(8));
 
@@ -551,8 +602,10 @@ public class MainActivity extends Activity {
         int chartHeight = getResources().getConfiguration().orientation
                 == Configuration.ORIENTATION_LANDSCAPE ? 260 : 360;
 
-        chartCanvasCard.addView(forexChartView, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(chartHeight)));
+        LinearLayout.LayoutParams chartCanvasParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(chartHeight));
+        chartCanvasParams.topMargin = dp(8);
+        chartCanvasCard.addView(forexChartView, chartCanvasParams);
 
         // Bottom chart toolbar: Zoom In, Zoom Out, Reset, Plan
         LinearLayout chartToolsRow = new LinearLayout(this);
@@ -593,6 +646,7 @@ public class MainActivity extends Activity {
             filterOptions.add(m);
         }
         signalFilterSpinner = createSpinner(filterOptions.toArray(new String[0]));
+        suppressFilterSpinnerCallback = true;
         signalFilterSpinner.setSelection(Math.max(0, filterOptions.indexOf(selectedSignalFilter)));
         sigTitleRow.addView(signalFilterSpinner);
 
@@ -609,14 +663,13 @@ public class MainActivity extends Activity {
         settingsTopCard.addView(createText("Manage scanners, history, analysis, and preferences.", 12, MUTED, false), params(3));
         settings.addView(settingsTopCard, params(4));
 
-        // 2-column action grid matching mockup
         LinearLayout setRow1 = new LinearLayout(this);
         setRow1.setOrientation(LinearLayout.HORIZONTAL);
-        setRow1.addView(createSettingsTile("📈", "Market Watch", BLUE, () -> {
+        setRow1.addView(createSettingsTile("📈", "Market Watch", null, BLUE, () -> {
             showPage(PAGE_MARKET_WATCH);
             loadMarketWatch();
         }), weightParams());
-        setRow1.addView(createSettingsTile("🕒", "Signal History", GOLD, () -> {
+        setRow1.addView(createSettingsTile("🕒", "Signal History", null, GOLD, () -> {
             showPage(PAGE_SIGNAL_HISTORY);
             loadSignalHistory();
         }), weightParams());
@@ -624,27 +677,31 @@ public class MainActivity extends Activity {
 
         LinearLayout setRow2 = new LinearLayout(this);
         setRow2.setOrientation(LinearLayout.HORIZONTAL);
-        setRow2.addView(createSettingsTile("🎯", "Analysis", BLUE, () -> showPage(PAGE_ANALYSIS)), weightParams());
-        setRow2.addView(createSettingsTile("📋", "Trade Plan", GREEN, () -> showPage(PAGE_TRADE_PLAN)), weightParams());
+        setRow2.addView(createSettingsTile("🎯", "Analysis", null, BLUE, () -> showPage(PAGE_ANALYSIS)), weightParams());
+        setRow2.addView(createSettingsTile("📋", "Trade Plan", null, GREEN, () -> showPage(PAGE_TRADE_PLAN)), weightParams());
         settings.addView(setRow2, params(8));
 
         LinearLayout setRow3 = new LinearLayout(this);
         setRow3.setOrientation(LinearLayout.HORIZONTAL);
-        setRow3.addView(createSettingsTile("🔔", notificationsEnabled ? "Alerts: ON" : "Alerts: OFF", GOLD, () -> {
-            notificationsEnabled = !notificationsEnabled;
-            getSharedPreferences(PREFS, MODE_PRIVATE)
-                    .edit().putBoolean("notifications_enabled", notificationsEnabled).apply();
-            if (signalAlertCoordinator != null) {
-                if (notificationsEnabled && isForexMarketOpen(new Date())) {
-                    signalAlertCoordinator.start();
-                } else {
-                    signalAlertCoordinator.stop();
-                }
-            }
-            buildDashboard();
-            showPage(PAGE_SETTINGS);
-        }), weightParams());
-        setRow3.addView(createSettingsTile("🎨", lightMode ? "Dark Mode" : "Light Mode", BLUE, this::toggleTheme), weightParams());
+
+        final TextView[] alertRef = new TextView[1];
+        setRow3.addView(createSettingsTile(
+                "🔔",
+                notificationsEnabled ? "Alerts: ON" : "Alerts: OFF",
+                alertRef,
+                GOLD,
+                this::toggleAlerts), weightParams());
+        alertTileTitleView = alertRef[0];
+
+        final TextView[] themeRef = new TextView[1];
+        setRow3.addView(createSettingsTile(
+                "🎨",
+                lightMode ? "Dark Mode" : "Light Mode",
+                themeRef,
+                BLUE,
+                this::toggleTheme), weightParams());
+        themeTileTitleView = themeRef[0];
+
         settings.addView(setRow3, params(8));
 
         // ForexPilot AI Pro Banner Card
@@ -790,10 +847,13 @@ public class MainActivity extends Activity {
         root.addView(nav);
         setContentView(root);
 
-        // Spinner listeners
         chartPairSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (suppressPairSpinnerCallback) {
+                    suppressPairSpinnerCallback = false;
+                    return;
+                }
                 String chosen = markets[position];
                 if (!chosen.equals(selectedMarket)) {
                     selectedMarket = chosen;
@@ -808,6 +868,10 @@ public class MainActivity extends Activity {
         signalFilterSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (suppressFilterSpinnerCallback) {
+                    suppressFilterSpinnerCallback = false;
+                    return;
+                }
                 selectedSignalFilter = filterOptions.get(position);
                 renderSignalsList();
             }
@@ -850,7 +914,11 @@ public class MainActivity extends Activity {
         card.setOnClickListener(v -> {
             selectedMarket = pair;
             if (chartPairSpinner != null) {
-                chartPairSpinner.setSelection(indexOf(markets, pair));
+                int idx = indexOf(markets, pair);
+                if (chartPairSpinner.getSelectedItemPosition() != idx) {
+                    suppressPairSpinnerCallback = true;
+                    chartPairSpinner.setSelection(idx);
+                }
             }
             resetForNewSelection();
             showPage(PAGE_CHARTS);
@@ -866,13 +934,22 @@ public class MainActivity extends Activity {
         return card;
     }
 
-    private LinearLayout createSettingsTile(String icon, String title, int accentColor, Runnable onClick) {
+    private LinearLayout createSettingsTile(
+            String icon,
+            String title,
+            TextView[] outTitleRef,
+            int accentColor,
+            Runnable onClick) {
         LinearLayout tile = new LinearLayout(this);
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setGravity(Gravity.CENTER);
         tile.setPadding(dp(12), dp(16), dp(12), dp(16));
         tile.setBackground(createRoundedBackground(CARD, CARD_BORDER, 14));
-        tile.setOnClickListener(v -> onClick.run());
+        tile.setOnClickListener(v -> {
+            if (onClick != null) {
+                onClick.run();
+            }
+        });
 
         TextView iconView = createText(icon, 22, accentColor, true);
         tile.addView(iconView);
@@ -880,6 +957,10 @@ public class MainActivity extends Activity {
         TextView titleView = createText(title, 13, WHITE, true);
         titleView.setGravity(Gravity.CENTER);
         tile.addView(titleView, params(6));
+
+        if (outTitleRef != null && outTitleRef.length > 0) {
+            outTitleRef[0] = titleView;
+        }
 
         return tile;
     }
@@ -916,16 +997,19 @@ public class MainActivity extends Activity {
 
             Candle last = candles.get(candles.size() - 1);
             Candle prev = candles.get(candles.size() - 2);
-            if (last == null || prev == null || !isFinite(last.getClose()) || !isFinite(prev.getClose()) || prev.getClose() == 0) {
+            if (last == null || prev == null
+                    || !isFinite(last.getClose()) || !isFinite(prev.getClose())
+                    || prev.getClose() == 0.0) {
                 continue;
             }
 
             double close = last.getClose();
             double deltaPct = ((close - prev.getClose()) / prev.getClose()) * 100.0;
             boolean positive = deltaPct >= 0.0;
+            String pctText = String.format(Locale.US, "%.3f%%", deltaPct);
 
             refs.priceView.setText(formatPrice(pair, close));
-            refs.changeView.setText((positive ? "▲ +" : "▼ ") + String.format(Locale.US, "%.2f%%", deltaPct));
+            refs.changeView.setText((positive ? "▲ +" : "▼ ") + pctText);
             refs.changeView.setTextColor(positive ? GREEN : RED);
 
             List<Double> closes = new ArrayList<>();
@@ -943,8 +1027,7 @@ public class MainActivity extends Activity {
                     chartPriceText.setText(formatPrice(pair, close));
                 }
                 if (chartDeltaText != null) {
-                    chartDeltaText.setText("  " + (positive ? "▲ +" : "▼ ")
-                            + String.format(Locale.US, "%.2f%%", deltaPct));
+                    chartDeltaText.setText("  " + (positive ? "▲ +" : "▼ ") + pctText);
                     chartDeltaText.setTextColor(positive ? GREEN : RED);
                 }
             }
@@ -953,12 +1036,14 @@ public class MainActivity extends Activity {
 
     private void scanAllMarkets() {
         if (!isForexMarketOpen(new Date())) {
-            Toast.makeText(this, "Market closed — loading historical data", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Market closed — refreshing historical data", Toast.LENGTH_SHORT).show();
             requestChartCandles();
             refreshWatchlistSnapshot();
             return;
         }
 
+        // Allow manual re-scan even if a prior MTF scan stalled
+        mtfScanning = false;
         requestCurrentSignal();
         refreshWatchlistSnapshot();
 
@@ -972,7 +1057,11 @@ public class MainActivity extends Activity {
                     if (sig != null) {
                         runOnUiThread(() -> {
                             collectedSignalsByPair.put(pair, sig);
+                            if (latestPreviewSignal == null || pair.equals(selectedMarket)) {
+                                latestPreviewSignal = sig;
+                            }
                             renderSignalsList();
+                            syncLatestSignalCard();
                         });
                     }
                 }
@@ -983,6 +1072,48 @@ public class MainActivity extends Activity {
                 @Override
                 public void onError(String message) { }
             });
+        }
+    }
+
+    private void syncLatestSignalCard() {
+        if (latestPairText == null) return;
+
+        Signal active = latestConfirmedSignal != null ? latestConfirmedSignal : latestPreviewSignal;
+        if (active == null) {
+            latestPairText.setText(selectedMarket);
+            if (latestTfPillText != null) latestTfPillText.setText(selectedTimeframe);
+            if (latestBadgeText != null) {
+                latestBadgeText.setText("WAIT");
+                latestBadgeText.setBackground(createRoundedBackground(YELLOW, 0, 12));
+            }
+            if (latestEntryText != null) latestEntryText.setText("Entry: --");
+            if (latestSlText != null) latestSlText.setText("SL: --");
+            if (latestTpText != null) latestTpText.setText("TP: --");
+            return;
+        }
+
+        latestPairText.setText(active.getSymbol());
+        if (latestTfPillText != null) latestTfPillText.setText(active.getTimeframe());
+
+        boolean isBuy = active.getDirection() == Signal.Direction.BUY;
+        boolean isSell = active.getDirection() == Signal.Direction.SELL;
+        int badgeColor = isBuy ? GREEN : (isSell ? RED : YELLOW);
+
+        if (latestBadgeText != null) {
+            latestBadgeText.setText(active.getDirection().name());
+            latestBadgeText.setBackground(createRoundedBackground(badgeColor, 0, 12));
+        }
+
+        if (latestEntryText != null) {
+            latestEntryText.setText("Entry: " + formatPrice(active.getSymbol(), active.getEntry()));
+        }
+        if (latestSlText != null) {
+            latestSlText.setText("SL: " + (isFinite(active.getStopLoss()) && active.getStopLoss() > 0
+                    ? formatPrice(active.getSymbol(), active.getStopLoss()) : "--"));
+        }
+        if (latestTpText != null) {
+            latestTpText.setText("TP: " + (isFinite(active.getTakeProfit1()) && active.getTakeProfit1() > 0
+                    ? formatPrice(active.getSymbol(), active.getTakeProfit1()) : "--"));
         }
     }
 
@@ -1045,13 +1176,23 @@ public class MainActivity extends Activity {
             rightCol.setOrientation(LinearLayout.VERTICAL);
             rightCol.setGravity(Gravity.END);
             rightCol.addView(createText("Entry: " + formatPrice(sig.getSymbol(), sig.getEntry()), 11, WHITE, true));
-            rightCol.addView(createText("SL: " + formatPrice(sig.getSymbol(), sig.getStopLoss()), 11, RED, false), params(1));
-            rightCol.addView(createText("TP: " + formatPrice(sig.getSymbol(), sig.getTakeProfit1()), 11, GREEN, false), params(1));
+            rightCol.addView(createText("SL: " + (isFinite(sig.getStopLoss()) && sig.getStopLoss() > 0
+                    ? formatPrice(sig.getSymbol(), sig.getStopLoss()) : "--"), 11, RED, false), params(1));
+            rightCol.addView(createText("TP: " + (isFinite(sig.getTakeProfit1()) && sig.getTakeProfit1() > 0
+                    ? formatPrice(sig.getSymbol(), sig.getTakeProfit1()) : "--"), 11, GREEN, false), params(1));
             itemCard.addView(rightCol);
 
             itemCard.setOnClickListener(v -> {
                 selectedMarket = sig.getSymbol();
                 selectedTimeframe = sig.getTimeframe();
+                if (chartPairSpinner != null) {
+                    int idx = indexOf(markets, selectedMarket);
+                    if (chartPairSpinner.getSelectedItemPosition() != idx) {
+                        suppressPairSpinnerCallback = true;
+                        chartPairSpinner.setSelection(idx);
+                    }
+                }
+                updateTimeframeButtons();
                 resetForNewSelection();
                 showPage(PAGE_TRADE_PLAN);
             });
@@ -1081,23 +1222,26 @@ public class MainActivity extends Activity {
     }
 
     private void adjustChartZoom(float factor) {
-        chartZoomFactor = Math.max(0.5f, Math.min(2.5f, chartZoomFactor * factor));
-        Toast.makeText(this, String.format(Locale.US, "Chart scale: %.0f%%", chartZoomFactor * 100f), Toast.LENGTH_SHORT).show();
+        chartZoomFactor = Math.max(0.35f, Math.min(12f, chartZoomFactor * factor));
         if (forexChartView != null) {
-            forexChartView.invalidate();
+            forexChartView.setZoomScale(chartZoomFactor);
         }
+        Toast.makeText(this, String.format(Locale.US, "Chart zoom: %.0f%%", chartZoomFactor * 100f), Toast.LENGTH_SHORT).show();
     }
 
     private void resetChartZoom() {
         chartZoomFactor = 1.0f;
         if (forexChartView != null) {
-            forexChartView.invalidate();
+            forexChartView.resetViewport();
         }
+        Toast.makeText(this, "Chart view reset", Toast.LENGTH_SHORT).show();
     }
 
     private void selectChartMode(int mode) {
         chartMode = mode;
-        chartPreferences.edit().putInt("chart_mode", chartMode).apply();
+        if (chartPreferences != null) {
+            chartPreferences.edit().putInt("chart_mode", chartMode).apply();
+        }
         if (forexChartView != null) {
             forexChartView.setChartMode(chartMode);
         }
@@ -1206,7 +1350,11 @@ public class MainActivity extends Activity {
                 symbol -> {
                     selectedMarket = symbol;
                     if (chartPairSpinner != null) {
-                        chartPairSpinner.setSelection(indexOf(markets, symbol));
+                        int idx = indexOf(markets, symbol);
+                        if (chartPairSpinner.getSelectedItemPosition() != idx) {
+                            suppressPairSpinnerCallback = true;
+                            chartPairSpinner.setSelection(idx);
+                        }
                     }
                     resetForNewSelection();
                     showPage(PAGE_CHARTS);
@@ -1281,11 +1429,11 @@ public class MainActivity extends Activity {
             tradeStyleText.setTextColor(directionColor);
         }
         if (confidenceText != null) {
-            confidenceText.setText(confidenceLabel);
+            confidenceText.setText("RULE-BASED CONFIDENCE • " + plan.getConfidence() + "/100");
             confidenceText.setTextColor(WHITE);
         }
         if (reviewTimeText != null) {
-            reviewTimeText.setText(reviewLabel);
+            reviewTimeText.setText("SUGGESTED REVIEW • " + plan.getReviewTime());
             reviewTimeText.setTextColor(BLUE);
         }
         if (styleReasonText != null) {
@@ -1332,26 +1480,26 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void cancelMtfWatchdog() {
+        if (mtfWatchdogRunnable != null) {
+            mainHandler.removeCallbacks(mtfWatchdogRunnable);
+            mtfWatchdogRunnable = null;
+        }
+    }
+
     private void resetForNewSelection() {
+        cancelMtfWatchdog();
         mtfGeneration++;
         mtfScanning = false;
         pendingPrimarySignal = null;
         mtfResults.clear();
         mtfRequestIndex = 0;
+        chartZoomFactor = 1.0f;
 
         resetMtfDisplay();
         resetTradeStyleDisplay();
         clearTradeLevels();
-
-        if (latestPairText != null) latestPairText.setText(selectedMarket);
-        if (latestTfPillText != null) latestTfPillText.setText(selectedTimeframe);
-        if (latestBadgeText != null) {
-            latestBadgeText.setText("WAIT");
-            latestBadgeText.setBackground(createRoundedBackground(YELLOW, 0, 12));
-        }
-        if (latestEntryText != null) latestEntryText.setText("Entry: --");
-        if (latestSlText != null) latestSlText.setText("SL: --");
-        if (latestTpText != null) latestTpText.setText("TP: --");
+        syncLatestSignalCard();
 
         if (signalText != null) {
             signalText.setText("WAIT");
@@ -1420,11 +1568,11 @@ public class MainActivity extends Activity {
             resetTradeStyleDisplay();
         }
 
-        if (signalAlertCoordinator != null && notificationsEnabled) {
-            if (open) {
+        if (signalAlertCoordinator != null) {
+            if (open && notificationsEnabled) {
                 signalAlertCoordinator.setMarket(selectedMarket);
                 signalAlertCoordinator.start();
-            } else if (lastForexOpen) {
+            } else if (lastForexOpen || !notificationsEnabled) {
                 signalAlertCoordinator.stop();
             }
         }
@@ -1474,6 +1622,7 @@ public class MainActivity extends Activity {
     }
 
     private void showMarketClosedState() {
+        cancelMtfWatchdog();
         mtfGeneration++;
         mtfScanning = false;
         pendingPrimarySignal = null;
@@ -1489,6 +1638,7 @@ public class MainActivity extends Activity {
         clearTradeLevels();
         resetMtfDisplay();
         resetTradeStyleDisplay();
+        syncLatestSignalCard();
     }
 
     private void connectToMarketData() {
@@ -1522,7 +1672,11 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     if (signal == null) return;
                     collectedSignalsByPair.put(signal.getSymbol(), signal);
+                    if (latestPreviewSignal == null || selectedMarket.equals(signal.getSymbol())) {
+                        latestPreviewSignal = signal;
+                    }
                     renderSignalsList();
+                    syncLatestSignalCard();
 
                     if (!selectedMarket.equals(signal.getSymbol())
                             || !selectedTimeframe.equals(signal.getTimeframe())) {
@@ -1545,6 +1699,7 @@ public class MainActivity extends Activity {
             @Override
             public void onError(String message) {
                 runOnUiThread(() -> {
+                    cancelMtfWatchdog();
                     mtfGeneration++;
                     mtfScanning = false;
                     pendingPrimarySignal = null;
@@ -1625,6 +1780,18 @@ public class MainActivity extends Activity {
                     if (candles != null && !candles.isEmpty()) {
                         latestCandlesByPair.put(market, new ArrayList<>(candles));
                         refreshWatchlistUI();
+
+                        if (!collectedSignalsByPair.containsKey(market)) {
+                            Signal preview = SignalEngine.analyze(market, timeframe, candles);
+                            if (preview != null) {
+                                collectedSignalsByPair.put(market, preview);
+                                if (latestPreviewSignal == null) {
+                                    latestPreviewSignal = preview;
+                                }
+                                renderSignalsList();
+                                syncLatestSignalCard();
+                            }
+                        }
                     }
                     if (!market.equals(selectedMarket) || !timeframe.equals(selectedTimeframe)) {
                         return;
@@ -1668,7 +1835,7 @@ public class MainActivity extends Activity {
     }
 
     private void requestCurrentSignal() {
-        if (signalRepository == null || mtfScanning) return;
+        if (signalRepository == null) return;
 
         if (!isForexMarketOpen(new Date())) {
             requestChartCandles();
@@ -1679,6 +1846,7 @@ public class MainActivity extends Activity {
         final String market = selectedMarket;
         final String timeframe = selectedTimeframe;
 
+        cancelMtfWatchdog();
         mtfGeneration++;
         mtfScanning = false;
         pendingPrimarySignal = null;
@@ -1708,9 +1876,18 @@ public class MainActivity extends Activity {
             return;
         }
 
+        cancelMtfWatchdog();
         mtfResults.clear();
         mtfRequestIndex = 0;
         mtfScanning = true;
+
+        final int activeGeneration = mtfGeneration;
+        mtfWatchdogRunnable = () -> {
+            if (mtfScanning && activeGeneration == mtfGeneration) {
+                finishMtfWithWait("SCAN TIMED OUT");
+            }
+        };
+        mainHandler.postDelayed(mtfWatchdogRunnable, MTF_SCAN_TIMEOUT_MS);
 
         resetMtfDisplay();
         resetTradeStyleDisplay();
@@ -1823,6 +2000,7 @@ public class MainActivity extends Activity {
     }
 
     private void finishMtfAnalysis() {
+        cancelMtfWatchdog();
         mtfScanning = false;
 
         if (!isForexMarketOpen(new Date())
@@ -1875,8 +2053,10 @@ public class MainActivity extends Activity {
             if (mtfConfluenceText != null) mtfConfluenceText.setTextColor(color);
 
             latestConfirmedSignal = pendingPrimarySignal;
+            latestPreviewSignal = pendingPrimarySignal;
             collectedSignalsByPair.put(pendingPrimarySignal.getSymbol(), pendingPrimarySignal);
             renderSignalsList();
+            syncLatestSignalCard();
 
             updateTradeStyleDisplay(plan);
 
@@ -1903,10 +2083,12 @@ public class MainActivity extends Activity {
             }
             resetTradeStyleDisplay();
             clearTradeLevels();
+            syncLatestSignalCard();
         }
     }
 
     private void finishMtfWithWait(String reason) {
+        cancelMtfWatchdog();
         mtfGeneration++;
         mtfScanning = false;
         pendingPrimarySignal = null;
@@ -1918,6 +2100,7 @@ public class MainActivity extends Activity {
             signalText.setTextColor(YELLOW);
         }
         clearTradeLevels();
+        syncLatestSignalCard();
         if (forexChartView != null) {
             forexChartView.clearTradeLevels();
         }
@@ -2114,17 +2297,14 @@ public class MainActivity extends Activity {
             return;
         }
 
-        if (latestPairText != null) latestPairText.setText(signal.getSymbol());
-        if (latestTfPillText != null) latestTfPillText.setText(signal.getTimeframe());
-
         if (isFinite(signal.getEntry())) {
             String p = formatPrice(signal.getSymbol(), signal.getEntry());
             if (priceText != null) priceText.setText("PRICE  " + p);
             if (chartPriceText != null) chartPriceText.setText(p);
-            if (latestEntryText != null) latestEntryText.setText("Entry: " + p);
         }
         if (trendText != null) trendText.setText("TREND\n" + signal.getTrend());
         if (momentumText != null) momentumText.setText("TIMEFRAME\n" + signal.getTimeframe());
+        syncLatestSignalCard();
     }
 
     private void updateDashboard(Signal signal) {
@@ -2141,23 +2321,15 @@ public class MainActivity extends Activity {
         }
 
         if (marketName != null) marketName.setText(signal.getSymbol());
-        if (latestPairText != null) latestPairText.setText(signal.getSymbol());
-        if (latestTfPillText != null) latestTfPillText.setText(signal.getTimeframe());
 
         boolean isBuy = signal.getDirection() == Signal.Direction.BUY;
         boolean isSell = signal.getDirection() == Signal.Direction.SELL;
         int dirColor = isBuy ? GREEN : (isSell ? RED : YELLOW);
 
-        if (latestBadgeText != null) {
-            latestBadgeText.setText(signal.getDirection().name());
-            latestBadgeText.setBackground(createRoundedBackground(dirColor, 0, 12));
-        }
-
         if (isFinite(signal.getEntry())) {
             String entryStr = formatPrice(signal.getSymbol(), signal.getEntry());
             if (priceText != null) priceText.setText("PRICE  " + entryStr);
             if (chartPriceText != null) chartPriceText.setText(entryStr);
-            if (latestEntryText != null) latestEntryText.setText("Entry: " + entryStr);
         }
 
         if (signalText != null) {
@@ -2174,9 +2346,6 @@ public class MainActivity extends Activity {
             String tp2Str = formatPrice(signal.getSymbol(), signal.getTakeProfit2());
             String tp3Str = formatPrice(signal.getSymbol(), signal.getTakeProfit3());
 
-            if (latestSlText != null) latestSlText.setText("SL: " + slStr);
-            if (latestTpText != null) latestTpText.setText("TP: " + tp1Str);
-
             if (entryText != null) entryText.setText("ENTRY                         " + formatPrice(signal.getSymbol(), signal.getEntry()));
             if (stopLossText != null) stopLossText.setText("STOP LOSS                  " + slStr);
             if (tp1Text != null) tp1Text.setText("TAKE PROFIT 1          " + tp1Str);
@@ -2190,11 +2359,10 @@ public class MainActivity extends Activity {
             resetTradeStyleDisplay();
             clearTradeLevels();
         }
+        syncLatestSignalCard();
     }
 
     private void clearTradeLevels() {
-        if (latestSlText != null) latestSlText.setText("SL: --");
-        if (latestTpText != null) latestTpText.setText("TP: --");
         if (entryText != null) entryText.setText("ENTRY                         --");
         if (stopLossText != null) stopLossText.setText("STOP LOSS                  --");
         if (tp1Text != null) tp1Text.setText("TAKE PROFIT 1          --");
@@ -2303,6 +2471,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        cancelMtfWatchdog();
         mtfGeneration++;
         clockHandler.removeCallbacks(clockRunnable);
         chartRefreshHandler.removeCallbacks(chartRefreshRunnable);
