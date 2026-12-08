@@ -1,10 +1,12 @@
-
 package com.forexpilot.aipro;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 public final class TradeStyleEngine {
+
+    private static final double RATIO_EPSILON = 1e-9;
 
     public enum Style {
         SCALP,
@@ -27,11 +29,15 @@ public final class TradeStyleEngine {
                 int confidence,
                 String reviewTime,
                 String reason) {
-            this.style = style;
-            this.direction = direction;
-            this.confidence = confidence;
-            this.reviewTime = reviewTime;
-            this.reason = reason;
+            this.style = style == null ? Style.NONE : style;
+            this.direction = direction == null ? Signal.Direction.WAIT : direction;
+            this.confidence = Math.max(0, Math.min(100, confidence));
+            this.reviewTime = (reviewTime == null || reviewTime.trim().isEmpty())
+                    ? "No review time"
+                    : reviewTime.trim();
+            this.reason = (reason == null || reason.trim().isEmpty())
+                    ? "No reason provided."
+                    : reason.trim();
         }
 
         public Style getStyle() {
@@ -99,7 +105,8 @@ public final class TradeStyleEngine {
         if (primarySignal == null
                 || primarySignal.getDirection() == null
                 || primarySignal.getDirection() == Signal.Direction.WAIT
-                || results == null) {
+                || results == null
+                || results.isEmpty()) {
             return waitPlan("No confirmed directional signal.");
         }
 
@@ -166,9 +173,14 @@ public final class TradeStyleEngine {
         StyleCandidate best = null;
 
         for (StyleCandidate candidate : candidates) {
-            if (best == null
-                    || candidate.getRatio() > best.getRatio()
-                    || (candidate.getRatio() == best.getRatio()
+            if (best == null) {
+                best = candidate;
+                continue;
+            }
+
+            double diff = candidate.getRatio() - best.getRatio();
+            if (diff > RATIO_EPSILON
+                    || (Math.abs(diff) <= RATIO_EPSILON
                     && candidate.priority > best.priority)) {
                 best = candidate;
             }
@@ -208,7 +220,7 @@ public final class TradeStyleEngine {
 
             String label = result.getTimeframe()
                     .trim()
-                    .toUpperCase(java.util.Locale.US);
+                    .toUpperCase(Locale.US);
 
             if (timeframe.equals(label)) {
                 return result.getDirection() == direction ? 1 : 0;
