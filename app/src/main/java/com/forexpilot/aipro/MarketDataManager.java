@@ -1,4 +1,3 @@
-
 package com.forexpilot.aipro;
 
 import java.util.List;
