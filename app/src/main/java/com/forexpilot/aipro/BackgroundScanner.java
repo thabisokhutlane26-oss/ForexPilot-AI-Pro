@@ -7,21 +7,37 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class BackgroundScanner {
 
     public interface ScanCallback {
         void onScanStarted();
+
         void onTimeframeResult(
-                String market, String timeframe, Signal signal);
-        void onScanCompleted(String market, List<Signal> signals);
+                String market,
+                String timeframe,
+                Signal signal
+        );
+
+        void onScanCompleted(
+                String market,
+                List<Signal> signals
+        );
+
         void onScanError(
-                String market, String timeframe, String message);
+                String market,
+                String timeframe,
+                String message
+        );
     }
 
     public interface ScannerSource {
         void requestSignal(
-                String market, String timeframe, SignalCallback callback);
+                String market,
+                String timeframe,
+                SignalCallback callback
+        );
     }
 
     public interface SignalCallback {
@@ -31,6 +47,9 @@ public class BackgroundScanner {
 
     private static final long DEFAULT_SCAN_INTERVAL =
             5L * 60L * 1000L;
+
+    private static final long REQUEST_TIMEOUT =
+            25L * 1000L;
 
     private static final List<String> TIMEFRAMES =
             Collections.unmodifiableList(Arrays.asList(
@@ -43,8 +62,11 @@ public class BackgroundScanner {
     private final ScannerSource source;
 
     private ScanCallback callback;
+
     private String market;
-    private long scanInterval = DEFAULT_SCAN_INTERVAL;
+
+    private long scanInterval =
+            DEFAULT_SCAN_INTERVAL;
 
     private boolean running;
     private boolean scanInProgress;
@@ -52,12 +74,14 @@ public class BackgroundScanner {
 
     private int timeframeIndex;
 
-    // Every market change, stop, or new scan invalidates older callbacks.
+    // Invalidates callbacks from old scans.
     private long generation;
 
-    private final List<Signal> scanResults = new ArrayList<>();
+    private final List<Signal> scanResults =
+            new ArrayList<>();
 
-    private final Runnable scheduledScan = new Runnable() {
+    private final Runnable scheduledScan =
+            new Runnable() {
         @Override
         public void run() {
             if (running) {
@@ -75,22 +99,26 @@ public class BackgroundScanner {
     }
 
     public void setMarket(String market) {
-        if (market == null || market.trim().isEmpty()) return;
+        if (market == null || market.trim().isEmpty()) {
+            return;
+        }
 
         String newMarket = market.trim();
 
         if (this.market == null
                 || !newMarket.equalsIgnoreCase(this.market)) {
+
             this.market = newMarket;
 
-            // Invalidate any response still arriving for the old market.
             generation++;
+
             scanInProgress = false;
             oneShotScan = false;
             timeframeIndex = 0;
+
             scanResults.clear();
 
-            handler.removeCallbacks(scheduledScan);
+            handler.removeCallbacksAndMessages(null);
 
             if (running) {
                 scheduleNextScan(0L);
@@ -125,8 +153,10 @@ public class BackgroundScanner {
     }
 
     public void start() {
-        if (running || source == null
-                || market == null || market.trim().isEmpty()) {
+        if (running
+                || source == null
+                || market == null
+                || market.trim().isEmpty()) {
             return;
         }
 
@@ -138,15 +168,17 @@ public class BackgroundScanner {
         running = false;
         oneShotScan = false;
         scanInProgress = false;
+
         generation++;
+
         handler.removeCallbacksAndMessages(null);
+
         timeframeIndex = 0;
         scanResults.clear();
     }
 
     /**
-     * Runs one scan immediately, even when periodic scanning
-     * has not been started.
+     * Starts one scan immediately.
      */
     public void scanNow() {
         if (source == null
@@ -157,27 +189,38 @@ public class BackgroundScanner {
         }
 
         handler.removeCallbacks(scheduledScan);
+
         beginScan(!running);
     }
 
     private void scheduleNextScan(long delay) {
-        if (!running) return;
-
-        handler.removeCallbacks(scheduledScan);
-        handler.postDelayed(
-                scheduledScan, Math.max(0L, delay));
-    }
-
-    private void beginScan(boolean oneShot) {
-        if (scanInProgress || source == null
-                || market == null || market.trim().isEmpty()) {
+        if (!running) {
             return;
         }
 
-        if (!running && !oneShot) return;
+        handler.removeCallbacks(scheduledScan);
+
+        handler.postDelayed(
+                scheduledScan,
+                Math.max(0L, delay)
+        );
+    }
+
+    private void beginScan(boolean oneShot) {
+        if (scanInProgress
+                || source == null
+                || market == null
+                || market.trim().isEmpty()) {
+            return;
+        }
+
+        if (!running && !oneShot) {
+            return;
+        }
 
         scanInProgress = true;
         oneShotScan = oneShot;
+
         timeframeIndex = 0;
         scanResults.clear();
 
@@ -187,15 +230,19 @@ public class BackgroundScanner {
             try {
                 callback.onScanStarted();
             } catch (RuntimeException ignored) {
-                // UI callback failures must not stop the scanner.
+                // A UI callback must not stop scanning.
             }
         }
 
         requestNextTimeframe(scanToken);
     }
 
-    private void requestNextTimeframe(final long scanToken) {
-        if (!isCurrentScan(scanToken)) return;
+    private void requestNextTimeframe(
+            final long scanToken
+    ) {
+        if (!isCurrentScan(scanToken)) {
+            return;
+        }
 
         if (timeframeIndex >= TIMEFRAMES.size()) {
             finishScan(scanToken);
@@ -203,76 +250,155 @@ public class BackgroundScanner {
         }
 
         final String currentMarket = market;
-        final String timeframe = TIMEFRAMES.get(timeframeIndex);
 
-        try {
-            source.requestSignal(
-                    currentMarket,
-                    timeframe,
-                    new SignalCallback() {
-                        @Override
-                        public void onSignal(Signal signal) {
-                            if (!isCurrentScan(scanToken)
-                                    || !currentMarket.equals(market)) {
-                                return;
-                            }
+        final String timeframe =
+                TIMEFRAMES.get(timeframeIndex);
 
-                            if (signal != null) {
-                                // Never accept a result for another pair
-                                // or timeframe, even if a source misroutes it.
-                                if (!currentMarket.equals(
-                                        signal.getSymbol())
-                                        || !timeframe.equalsIgnoreCase(
-                                        signal.getTimeframe())) {
-                                    reportTimeframeError(
-                                            currentMarket,
-                                            timeframe,
-                                            "IGNORED MISMATCHED SCAN RESULT");
-                                } else {
-                                    scanResults.add(signal);
-                                    notifyTimeframeResult(
-                                            currentMarket,
-                                            timeframe,
-                                            signal);
-                                }
-                            } else {
-                                reportTimeframeError(
-                                        currentMarket,
-                                        timeframe,
-                                        "EMPTY SIGNAL RESULT");
-                            }
+        final AtomicBoolean requestFinished =
+                new AtomicBoolean(false);
 
-                            timeframeIndex++;
-                            requestNextTimeframe(scanToken);
-                        }
+        /*
+         * If the data provider never returns a result,
+         * skip this timeframe and continue the scan.
+         */
+        final Runnable timeoutRunnable = () -> {
 
-                        @Override
-                        public void onError(String message) {
-                            if (!isCurrentScan(scanToken)
-                                    || !currentMarket.equals(market)) {
-                                return;
-                            }
-
-                            reportTimeframeError(
-                                    currentMarket,
-                                    timeframe,
-                                    message == null
-                                            ? "SCAN ERROR" : message);
-
-                            timeframeIndex++;
-                            requestNextTimeframe(scanToken);
-                        }
-                    }
-            );
-        } catch (RuntimeException exception) {
-            if (!isCurrentScan(scanToken)) return;
+            if (!isCurrentScan(scanToken)
+                    || !requestFinished.compareAndSet(
+                    false, true)) {
+                return;
+            }
 
             reportTimeframeError(
                     currentMarket,
                     timeframe,
-                    "SCAN REQUEST FAILED");
+                    "TIMEFRAME REQUEST TIMED OUT"
+            );
 
             timeframeIndex++;
+
+            requestNextTimeframe(scanToken);
+        };
+
+        handler.postDelayed(
+                timeoutRunnable,
+                REQUEST_TIMEOUT
+        );
+
+        try {
+
+            source.requestSignal(
+                    currentMarket,
+                    timeframe,
+                    new SignalCallback() {
+
+                @Override
+                public void onSignal(Signal signal) {
+
+                    if (!requestFinished.compareAndSet(
+                            false, true)) {
+                        return;
+                    }
+
+                    handler.removeCallbacks(timeoutRunnable);
+
+                    handler.post(() -> {
+
+                        if (!isCurrentScan(scanToken)
+                                || !currentMarket.equals(market)) {
+                            return;
+                        }
+
+                        if (signal == null) {
+
+                            reportTimeframeError(
+                                    currentMarket,
+                                    timeframe,
+                                    "EMPTY SIGNAL RESULT"
+                            );
+
+                        } else if (
+                                !currentMarket.equalsIgnoreCase(
+                                        signal.getSymbol())
+                                || !timeframe.equalsIgnoreCase(
+                                        signal.getTimeframe())) {
+
+                            reportTimeframeError(
+                                    currentMarket,
+                                    timeframe,
+                                    "IGNORED MISMATCHED SCAN RESULT"
+                            );
+
+                        } else {
+
+                            scanResults.add(signal);
+
+                            notifyTimeframeResult(
+                                    currentMarket,
+                                    timeframe,
+                                    signal
+                            );
+                        }
+
+                        timeframeIndex++;
+
+                        requestNextTimeframe(scanToken);
+                    });
+                }
+
+                @Override
+                public void onError(String message) {
+
+                    if (!requestFinished.compareAndSet(
+                            false, true)) {
+                        return;
+                    }
+
+                    handler.removeCallbacks(timeoutRunnable);
+
+                    handler.post(() -> {
+
+                        if (!isCurrentScan(scanToken)
+                                || !currentMarket.equals(market)) {
+                            return;
+                        }
+
+                        reportTimeframeError(
+                                currentMarket,
+                                timeframe,
+                                message == null
+                                        ? "SCAN ERROR"
+                                        : message
+                        );
+
+                        timeframeIndex++;
+
+                        requestNextTimeframe(scanToken);
+                    });
+                }
+            });
+
+        } catch (RuntimeException exception) {
+
+            if (!requestFinished.compareAndSet(
+                    false, true)) {
+                return;
+            }
+
+            handler.removeCallbacks(timeoutRunnable);
+
+            if (!isCurrentScan(scanToken)) {
+                return;
+            }
+
+            reportTimeframeError(
+                    currentMarket,
+                    timeframe,
+                    "SCAN REQUEST FAILED"
+            );
+
+            timeframeIndex++;
+
             requestNextTimeframe(scanToken);
         }
     }
@@ -288,13 +414,18 @@ public class BackgroundScanner {
             String timeframe,
             Signal signal
     ) {
-        if (callback == null) return;
+        if (callback == null) {
+            return;
+        }
 
         try {
             callback.onTimeframeResult(
-                    currentMarket, timeframe, signal);
+                    currentMarket,
+                    timeframe,
+                    signal
+            );
         } catch (RuntimeException ignored) {
-            // Keep processing remaining timeframes.
+            // Continue with remaining timeframes.
         }
     }
 
@@ -303,22 +434,31 @@ public class BackgroundScanner {
             String timeframe,
             String message
     ) {
-        if (callback == null) return;
+        if (callback == null) {
+            return;
+        }
 
         try {
             callback.onScanError(
-                    currentMarket, timeframe, message);
+                    currentMarket,
+                    timeframe,
+                    message
+            );
         } catch (RuntimeException ignored) {
-            // Keep processing remaining timeframes.
+            // Continue with remaining timeframes.
         }
     }
 
     private void finishScan(long scanToken) {
-        if (!isCurrentScan(scanToken)) return;
+
+        if (!isCurrentScan(scanToken)) {
+            return;
+        }
 
         scanInProgress = false;
 
         final String completedMarket = market;
+
         List<Signal> completedResults =
                 new ArrayList<>(scanResults);
 
@@ -326,13 +466,17 @@ public class BackgroundScanner {
             try {
                 callback.onScanCompleted(
                         completedMarket,
-                        Collections.unmodifiableList(completedResults));
+                        Collections.unmodifiableList(
+                                completedResults
+                        )
+                );
             } catch (RuntimeException ignored) {
-                // Scheduling the next scan must still happen.
+                // Still schedule the next scan.
             }
         }
 
         scanResults.clear();
+
         oneShotScan = false;
 
         if (running) {
