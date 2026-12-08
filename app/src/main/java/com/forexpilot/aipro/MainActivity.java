@@ -398,6 +398,8 @@ public class MainActivity extends Activity {
         quickCard.addView(createSmallLabel("QUICK ACCESS"));
 
         Button openChart = createButton("OPEN CHARTS");
+
+
         openChart.setOnClickListener(
                 v -> showPage(PAGE_CHARTS));
         quickCard.addView(openChart, params(7));
@@ -798,6 +800,11 @@ public class MainActivity extends Activity {
 
             @Override
             public void onNothingSelected(
+                    AdapterView<?> parent) {
+            }
+        });
+
+
                     AdapterView<?> parent) { }
         });
 
@@ -1198,6 +1205,8 @@ public class MainActivity extends Activity {
 
         if (clockText != null) {
             clockText.setText(
+
+
                     timeFormat.format(now) + " SAST");
         }
 
@@ -1598,6 +1607,8 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     if (market.equals(selectedMarket)
                             && isFinite(price)
+
+
                             && priceText != null) {
 
                         priceText.setText(
@@ -1998,6 +2009,8 @@ public class MainActivity extends Activity {
 
         if (connectionStatus != null) {
             connectionStatus.setText("● WAIT • " + reason);
+
+
             connectionStatus.setTextColor(YELLOW);
         }
     }
@@ -2768,5 +2781,3 @@ private LinearLayout createCard() {
         super.onDestroy();
     }
 }
-
-
