@@ -2172,20 +2172,27 @@ public class MainActivity extends Activity {
         row.setOrientation(LinearLayout.HORIZONTAL);
         return row;
     }
+    
+private LinearLayout createCard() {
+    LinearLayout card = new LinearLayout(this);
 
-    private LinearLayout createCard() {
-        LinearLayout card = new LinearLayout(this);
+    card.setOrientation(LinearLayout.VERTICAL);
 
-        card.setOrientation(LinearLayout.VERTICAL);
+    card.setPadding(
+            dp(15), dp(15), dp(15), dp(15));
 
-        card.setPadding(
-                dp(14), dp(14), dp(14), dp(14));
+    GradientDrawable background =
+            new GradientDrawable();
 
-        card.setBackground(createRoundedBackground(
-                CARD, CARD_BORDER, 16));
+    background.setColor(CARD);
+    background.setCornerRadius(dp(18));
+    background.setStroke(dp(1), CARD_BORDER);
 
-        return card;
-    }
+    card.setBackground(background);
+    card.setElevation(dp(2));
+
+    return card;
+}
 
     private GradientDrawable createRoundedBackground(
             int color,
