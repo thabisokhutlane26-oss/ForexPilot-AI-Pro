@@ -27,13 +27,15 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 
-public class TwelveDataProvider implements MarketDataProvider {
+public class TwelveDataProvider
+        implements MarketDataProvider, MarketQuoteProvider {
 
     private static final String BASE_URL =
             "https://api.twelvedata.com/time_series";
 
-    // Requests made within this window reuse the previous response.
-    // This limits unnecessary Twelve Data credit consumption.
+    private static final String QUOTE_URL =
+            "https://api.twelvedata.com/quote";
+
     private static final long CACHE_DURATION_MS = 60_000L;
 
     private static final int CONNECTION_TIMEOUT_MS = 15_000;
@@ -44,7 +46,6 @@ public class TwelveDataProvider implements MarketDataProvider {
 
     private final String apiKey;
 
-    // Keep network concurrency bounded when several screens request data.
     private final ExecutorService networkExecutor =
             Executors.newFixedThreadPool(3);
 
@@ -55,12 +56,38 @@ public class TwelveDataProvider implements MarketDataProvider {
             CopyOnWriteArrayList<MarketDataManager.MarketDataCallback>>
             inFlight = new ConcurrentHashMap<>();
 
+    private final ConcurrentHashMap<String, QuoteCacheEntry>
+            quoteCache = new ConcurrentHashMap<>();
+
+    private final ConcurrentHashMap<String,
+            CopyOnWriteArrayList<MarketQuoteProvider.QuoteCallback>>
+            quoteInFlight = new ConcurrentHashMap<>();
+
     private static class CacheEntry {
         final List<Candle> candles;
         final long savedAt;
 
         CacheEntry(List<Candle> candles, long savedAt) {
             this.candles = new ArrayList<>(candles);
+            this.savedAt = savedAt;
+        }
+    }
+
+    private static class QuoteCacheEntry {
+        final double price;
+        final double percentChange;
+        final long quoteTimestamp;
+        final long savedAt;
+
+        QuoteCacheEntry(
+                double price,
+                double percentChange,
+                long quoteTimestamp,
+                long savedAt
+        ) {
+            this.price = price;
+            this.percentChange = percentChange;
+            this.quoteTimestamp = quoteTimestamp;
             this.savedAt = savedAt;
         }
     }
@@ -100,7 +127,6 @@ public class TwelveDataProvider implements MarketDataProvider {
         final CopyOnWriteArrayList<MarketDataManager.MarketDataCallback>
                 callbacks;
 
-        // One HTTP request serves all callers waiting for the same market.
         synchronized (inFlight) {
             if (stopped) {
                 safeError(callback, "MARKET DATA PROVIDER STOPPED.");
@@ -119,11 +145,14 @@ public class TwelveDataProvider implements MarketDataProvider {
             long now = System.currentTimeMillis();
 
             if (cached != null
-                    && now - cached.savedAt >= 0
+                    && now >= cached.savedAt
                     && now - cached.savedAt < CACHE_DURATION_MS
                     && !cached.candles.isEmpty()) {
-                deliverCandles(cached.candles,
-                        singletonCallback(callback));
+
+                deliverCandles(
+                        cached.candles,
+                        singletonCallback(callback)
+                );
                 return;
             }
 
@@ -134,14 +163,370 @@ public class TwelveDataProvider implements MarketDataProvider {
 
         try {
             networkExecutor.execute(() ->
-                    fetchCandles(cacheKey, normalizedSymbol,
-                            interval, callbacks));
+                    fetchCandles(
+                            cacheKey,
+                            normalizedSymbol,
+                            interval,
+                            callbacks
+                    )
+            );
         } catch (RejectedExecutionException exception) {
             synchronized (inFlight) {
                 inFlight.remove(cacheKey, callbacks);
             }
-            notifyError(callbacks,
-                    "MARKET DATA QUEUE IS BUSY. PLEASE TRY AGAIN.");
+
+            notifyError(
+                    callbacks,
+                    "MARKET DATA QUEUE IS BUSY. PLEASE TRY AGAIN."
+            );
+        }
+    }
+
+    @Override
+    public void requestQuote(
+            String symbol,
+            MarketQuoteProvider.QuoteCallback callback
+    ) {
+        if (callback == null) return;
+
+        if (stopped) {
+            safeQuoteError(symbol, callback,
+                    "MARKET DATA PROVIDER STOPPED.");
+            return;
+        }
+
+        final String normalizedSymbol = normalizeSymbol(symbol);
+
+        if (normalizedSymbol == null) {
+            safeQuoteError(symbol, callback,
+                    "UNSUPPORTED MARKET SYMBOL.");
+            return;
+        }
+
+        if (apiKey.isEmpty()) {
+            safeQuoteError(normalizedSymbol, callback,
+                    "API KEY NOT CONFIGURED.");
+            return;
+        }
+
+        final CopyOnWriteArrayList<MarketQuoteProvider.QuoteCallback>
+                callbacks;
+
+        synchronized (quoteInFlight) {
+            if (stopped) {
+                safeQuoteError(normalizedSymbol, callback,
+                        "MARKET DATA PROVIDER STOPPED.");
+                return;
+            }
+
+            QuoteCacheEntry cached = quoteCache.get(normalizedSymbol);
+            long now = System.currentTimeMillis();
+
+            if (cached != null
+                    && now >= cached.savedAt
+                    && now - cached.savedAt < CACHE_DURATION_MS) {
+
+                safeQuoteReceived(
+                        normalizedSymbol,
+                        cached.price,
+                        cached.percentChange,
+                        cached.quoteTimestamp,
+                        callback
+                );
+                return;
+            }
+
+            CopyOnWriteArrayList<MarketQuoteProvider.QuoteCallback>
+                    existing = quoteInFlight.get(normalizedSymbol);
+
+            if (existing != null) {
+                existing.add(callback);
+                return;
+            }
+
+            callbacks = new CopyOnWriteArrayList<>();
+            callbacks.add(callback);
+            quoteInFlight.put(normalizedSymbol, callbacks);
+        }
+
+        try {
+            networkExecutor.execute(() ->
+                    fetchQuote(normalizedSymbol, callbacks)
+            );
+        } catch (RejectedExecutionException exception) {
+            synchronized (quoteInFlight) {
+                quoteInFlight.remove(normalizedSymbol, callbacks);
+            }
+
+            notifyQuoteError(
+                    normalizedSymbol,
+                    callbacks,
+                    "QUOTE REQUEST QUEUE IS BUSY."
+            );
+        }
+    }
+
+    private void fetchQuote(
+            String symbol,
+            CopyOnWriteArrayList<MarketQuoteProvider.QuoteCallback>
+                    callbacks
+    ) {
+        HttpURLConnection connection = null;
+
+        try {
+            if (stopped) return;
+
+            String encodedSymbol = URLEncoder.encode(symbol, "UTF-8");
+            String encodedApiKey = URLEncoder.encode(apiKey, "UTF-8");
+
+            String requestUrl = QUOTE_URL
+                    + "?symbol=" + encodedSymbol
+                    + "&apikey=" + encodedApiKey;
+
+            connection = (HttpURLConnection)
+                    new URL(requestUrl).openConnection();
+
+            connection.setRequestMethod("GET");
+            connection.setConnectTimeout(CONNECTION_TIMEOUT_MS);
+            connection.setReadTimeout(READ_TIMEOUT_MS);
+            connection.setUseCaches(false);
+            connection.setRequestProperty("Accept", "application/json");
+
+            int responseCode = connection.getResponseCode();
+
+            InputStream stream =
+                    responseCode >= 200 && responseCode < 300
+                            ? connection.getInputStream()
+                            : connection.getErrorStream();
+
+            String responseText = readResponse(stream);
+
+            if (stopped) return;
+
+            JSONObject root;
+
+            try {
+                root = new JSONObject(responseText);
+            } catch (Exception exception) {
+                notifyQuoteError(
+                        symbol,
+                        callbacks,
+                        "INVALID QUOTE RESPONSE."
+                );
+                return;
+            }
+
+            String apiMessage = root.optString(
+                    "message",
+                    root.optString("code", "")
+            );
+
+            if (responseCode == 429) {
+                notifyQuoteError(
+                        symbol,
+                        callbacks,
+                        "TWELVE DATA RATE LIMIT REACHED."
+                );
+                return;
+            }
+
+            if (responseCode == 401) {
+                notifyQuoteError(
+                        symbol,
+                        callbacks,
+                        "TWELVE DATA API KEY IS INVALID."
+                );
+                return;
+            }
+
+            if (responseCode == 403) {
+                notifyQuoteError(
+                        symbol,
+                        callbacks,
+                        "TWELVE DATA ACCESS DENIED. CHECK YOUR API PLAN."
+                );
+                return;
+            }
+
+            if (responseCode < 200 || responseCode >= 300) {
+                notifyQuoteError(
+                        symbol,
+                        callbacks,
+                        "QUOTE HTTP ERROR " + responseCode
+                                + (apiMessage.isEmpty()
+                                ? "" : ": " + apiMessage)
+                );
+                return;
+            }
+
+            if ("error".equalsIgnoreCase(
+                    root.optString("status", ""))
+                    || root.has("code") && !root.has("close")) {
+
+                notifyQuoteError(
+                        symbol,
+                        callbacks,
+                        "QUOTE ERROR: "
+                                + (apiMessage.isEmpty()
+                                ? "REQUEST FAILED" : apiMessage)
+                );
+                return;
+            }
+
+            double price = parseDouble(
+                    root.optString("close",
+                            root.optString("price", ""))
+            );
+
+            double percentChange = parseDouble(
+                    root.optString("percent_change", "")
+            );
+
+            if (!isValidNumber(price) || price <= 0) {
+                notifyQuoteError(
+                        symbol,
+                        callbacks,
+                        "INVALID LIVE PRICE RECEIVED."
+                );
+                return;
+            }
+
+            if (!isValidNumber(percentChange)) {
+                notifyQuoteError(
+                        symbol,
+                        callbacks,
+                        "DAILY PERCENTAGE CHANGE UNAVAILABLE."
+                );
+                return;
+            }
+
+            long quoteTimestamp = parseQuoteTimestamp(root);
+
+            if (quoteTimestamp <= 0) {
+                quoteTimestamp = System.currentTimeMillis();
+            }
+
+            long savedAt = System.currentTimeMillis();
+
+            quoteCache.put(
+                    symbol,
+                    new QuoteCacheEntry(
+                            price,
+                            percentChange,
+                            quoteTimestamp,
+                            savedAt
+                    )
+            );
+
+            notifyQuoteReceived(
+                    symbol,
+                    price,
+                    percentChange,
+                    quoteTimestamp,
+                    callbacks
+            );
+
+        } catch (Exception exception) {
+            if (!stopped) {
+                notifyQuoteError(
+                        symbol,
+                        callbacks,
+                        "QUOTE CONNECTION FAILED. CHECK INTERNET."
+                );
+            }
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
+
+            synchronized (quoteInFlight) {
+                quoteInFlight.remove(symbol, callbacks);
+            }
+        }
+    }
+
+    private long parseQuoteTimestamp(JSONObject root) {
+        long timestamp = root.optLong("timestamp", 0L);
+
+        if (timestamp > 0) {
+            // Twelve Data quote timestamps are Unix seconds.
+            return timestamp < 100000000000L
+                    ? timestamp * 1000L : timestamp;
+        }
+
+        String datetime = root.optString("datetime", "");
+        if (!datetime.isEmpty()) {
+            long parsed = parseTimestamp(datetime);
+            if (parsed > 0) return parsed;
+        }
+
+        return 0L;
+    }
+
+    private void notifyQuoteReceived(
+            String symbol,
+            double price,
+            double percentChange,
+            long timestamp,
+            List<MarketQuoteProvider.QuoteCallback> callbacks
+    ) {
+        if (stopped || callbacks == null) return;
+
+        for (MarketQuoteProvider.QuoteCallback callback : callbacks) {
+            safeQuoteReceived(
+                    symbol,
+                    price,
+                    percentChange,
+                    timestamp,
+                    callback
+            );
+        }
+    }
+
+    private void safeQuoteReceived(
+            String symbol,
+            double price,
+            double percentChange,
+            long timestamp,
+            MarketQuoteProvider.QuoteCallback callback
+    ) {
+        if (stopped || callback == null) return;
+
+        try {
+            callback.onQuoteReceived(
+                    symbol,
+                    price,
+                    percentChange,
+                    timestamp
+            );
+        } catch (RuntimeException ignored) {
+            // A callback failure must not interrupt other quote listeners.
+        }
+    }
+
+    private void notifyQuoteError(
+            String symbol,
+            List<MarketQuoteProvider.QuoteCallback> callbacks,
+            String message
+    ) {
+        if (stopped || callbacks == null) return;
+
+        for (MarketQuoteProvider.QuoteCallback callback : callbacks) {
+            safeQuoteError(symbol, callback, message);
+        }
+    }
+
+    private void safeQuoteError(
+            String symbol,
+            MarketQuoteProvider.QuoteCallback callback,
+            String message
+    ) {
+        if (stopped || callback == null) return;
+
+        try {
+            callback.onQuoteError(symbol, message);
+        } catch (RuntimeException ignored) {
+            // Keep other callbacks independent.
         }
     }
 
@@ -272,7 +657,9 @@ public class TwelveDataProvider implements MarketDataProvider {
     }
 
     private List<MarketDataManager.MarketDataCallback>
-    singletonCallback(MarketDataManager.MarketDataCallback callback) {
+    singletonCallback(
+            MarketDataManager.MarketDataCallback callback
+    ) {
         List<MarketDataManager.MarketDataCallback> result =
                 new ArrayList<>();
         result.add(callback);
@@ -299,7 +686,7 @@ public class TwelveDataProvider implements MarketDataProvider {
         try {
             callback.onError(message);
         } catch (RuntimeException ignored) {
-            // One caller must not prevent other queued callers from receiving data.
+            // One callback must not interrupt other listeners.
         }
     }
 
@@ -358,8 +745,6 @@ public class TwelveDataProvider implements MarketDataProvider {
         JSONArray values = root.optJSONArray("values");
         if (values == null) return new ArrayList<>();
 
-        // Timestamp-keyed map removes duplicate bars while preserving order
-        // after sorting, even if the API response order changes.
         Map<Long, Candle> byTimestamp = new LinkedHashMap<>();
 
         for (int i = 0; i < values.length(); i++) {
@@ -382,10 +767,12 @@ public class TwelveDataProvider implements MarketDataProvider {
 
             long timestamp = parseTimestamp(
                     item.optString("datetime"));
+
             if (timestamp <= 0) continue;
 
             double volume = parseDouble(
                     item.optString("volume", "0"));
+
             if (!isValidNumber(volume) || volume < 0) {
                 volume = 0.0;
             }
@@ -408,18 +795,21 @@ public class TwelveDataProvider implements MarketDataProvider {
             if (value == null || value.trim().isEmpty()) {
                 return Double.NaN;
             }
+
             return Double.parseDouble(value.trim());
+
         } catch (Exception exception) {
             return Double.NaN;
         }
     }
 
-    // SimpleDateFormat is used instead of java.time so this provider
-    // remains compatible with the app's minSdk 23.
     private long parseTimestamp(String datetime) {
-        if (datetime == null || datetime.trim().isEmpty()) return 0L;
+        if (datetime == null || datetime.trim().isEmpty()) {
+            return 0L;
+        }
 
         String value = datetime.trim();
+
         String[] patterns = {
                 "yyyy-MM-dd HH:mm:ss",
                 "yyyy-MM-dd"
@@ -428,13 +818,15 @@ public class TwelveDataProvider implements MarketDataProvider {
         for (String pattern : patterns) {
             SimpleDateFormat format =
                     new SimpleDateFormat(pattern, Locale.US);
+
             format.setLenient(false);
             format.setTimeZone(TimeZone.getTimeZone("UTC"));
 
             ParsePosition position = new ParsePosition(0);
             Date parsed = format.parse(value, position);
 
-            if (parsed != null && position.getIndex() == value.length()) {
+            if (parsed != null
+                    && position.getIndex() == value.length()) {
                 return parsed.getTime();
             }
         }
@@ -461,13 +853,15 @@ public class TwelveDataProvider implements MarketDataProvider {
     }
 
     private boolean isValidNumber(double value) {
-        return !Double.isNaN(value) && !Double.isInfinite(value);
+        return !Double.isNaN(value)
+                && !Double.isInfinite(value);
     }
 
     private String normalizeSymbol(String symbol) {
         if (symbol == null) return null;
 
-        String normalized = symbol.trim().toUpperCase(Locale.US)
+        String normalized = symbol.trim()
+                .toUpperCase(Locale.US)
                 .replace('_', '/');
 
         switch (normalized) {
@@ -481,6 +875,7 @@ public class TwelveDataProvider implements MarketDataProvider {
             case "EUR/GBP":
             case "XAU/USD":
                 return normalized;
+
             default:
                 return null;
         }
@@ -512,11 +907,18 @@ public class TwelveDataProvider implements MarketDataProvider {
         if (stopped) return;
 
         stopped = true;
+
         networkExecutor.shutdownNow();
+
         cache.clear();
+        quoteCache.clear();
 
         synchronized (inFlight) {
             inFlight.clear();
+        }
+
+        synchronized (quoteInFlight) {
+            quoteInFlight.clear();
         }
     }
 }
