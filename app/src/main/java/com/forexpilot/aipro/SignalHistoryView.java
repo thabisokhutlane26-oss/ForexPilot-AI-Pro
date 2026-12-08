@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -35,6 +36,10 @@ public class SignalHistoryView extends ScrollView {
 
     public SignalHistoryView(Activity activity, SignalHistoryStore store) {
         super(activity);
+
+        if (activity == null) {
+            throw new IllegalArgumentException("Activity cannot be null");
+        }
 
         this.activity = activity;
         this.store = store;
@@ -71,9 +76,21 @@ public class SignalHistoryView extends ScrollView {
             return;
         }
 
+        int validCount = 0;
+        for (JSONObject record : records) {
+            if (record != null) {
+                validCount++;
+            }
+        }
+
+        if (validCount == 0) {
+            showEmpty("NO SAVED SIGNALS YET");
+            return;
+        }
+
         addText(
-                records.size() + " SAVED SIGNAL"
-                        + (records.size() == 1 ? "" : "S"),
+                validCount + " SAVED SIGNAL"
+                        + (validCount == 1 ? "" : "S"),
                 muted,
                 11,
                 true
@@ -141,32 +158,38 @@ public class SignalHistoryView extends ScrollView {
     }
 
     private void addRecord(JSONObject record) {
-        String symbol = record.optString("symbol", "--");
-        String timeframe = record.optString("timeframe", "--");
-        String direction = record.optString("direction", "WAIT");
-        String trend = record.optString("trend", "--");
+        String rawSymbol = record.optString("symbol", "");
+        String rawTimeframe = record.optString("timeframe", "");
+        String rawDirection = record.optString("direction", "WAIT");
+        String rawTrend = record.optString("trend", "");
 
         long timestamp = record.optLong("timestamp", 0L);
 
-        double entry = record.optDouble("entry", Double.NaN);
-        double stopLoss = record.optDouble("stopLoss", Double.NaN);
-        double takeProfit1 = record.optDouble("takeProfit1", Double.NaN);
-        double takeProfit2 = record.optDouble("takeProfit2", Double.NaN);
-        double takeProfit3 = record.optDouble("takeProfit3", Double.NaN);
+        double entry = parseJsonDouble(record, "entry");
+        double stopLoss = parseJsonDouble(record, "stopLoss");
+        double takeProfit1 = parseJsonDouble(record, "takeProfit1");
+        double takeProfit2 = parseJsonDouble(record, "takeProfit2");
+        double takeProfit3 = parseJsonDouble(record, "takeProfit3");
 
-        if ("--".equals(symbol) || symbol.trim().isEmpty()) {
-            symbol = "UNKNOWN MARKET";
-        }
+        String symbol = rawSymbol.trim().isEmpty()
+                ? "UNKNOWN MARKET"
+                : rawSymbol.trim().toUpperCase(Locale.US);
 
-        if ("--".equals(timeframe) || timeframe.trim().isEmpty()) {
-            timeframe = "UNKNOWN TF";
-        }
+        String timeframe = rawTimeframe.trim().isEmpty()
+                ? "UNKNOWN TF"
+                : rawTimeframe.trim().toUpperCase(Locale.US);
 
-        direction = direction.toUpperCase(Locale.US);
+        String trend = rawTrend.trim().isEmpty()
+                ? "--"
+                : rawTrend.trim();
 
-        int directionColor = direction.equals("BUY")
+        String direction = rawDirection.trim().isEmpty()
+                ? "WAIT"
+                : rawDirection.trim().toUpperCase(Locale.US);
+
+        int directionColor = "BUY".equals(direction)
                 ? green
-                : direction.equals("SELL") ? red : yellow;
+                : ("SELL".equals(direction) ? red : yellow);
 
         LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -197,7 +220,7 @@ public class SignalHistoryView extends ScrollView {
         ));
 
         TextView badge = new TextView(activity);
-        badge.setText(" " + direction + " ");
+        badge.setText(direction);
         badge.setTextColor(Color.WHITE);
         badge.setTextSize(11);
         badge.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -210,7 +233,7 @@ public class SignalHistoryView extends ScrollView {
 
         addCardText(card, timeframe + "  •  " + trend, muted, 11, false);
 
-        String date = timestamp > 0
+        String date = timestamp > 0L
                 ? SignalHistoryStore.formatTimestamp(timestamp)
                 : "Date unavailable";
 
@@ -223,6 +246,28 @@ public class SignalHistoryView extends ScrollView {
         addPriceRow(card, "TAKE PROFIT 1", symbol, takeProfit1);
         addPriceRow(card, "TAKE PROFIT 2", symbol, takeProfit2);
         addPriceRow(card, "TAKE PROFIT 3", symbol, takeProfit3);
+    }
+
+    private double parseJsonDouble(JSONObject record, String key) {
+        if (record == null || key == null || record.isNull(key)) {
+            return Double.NaN;
+        }
+
+        double value = record.optDouble(key, Double.NaN);
+        if (!Double.isNaN(value) && !Double.isInfinite(value)) {
+            return value;
+        }
+
+        String raw = record.optString(key, "").trim();
+        if (raw.isEmpty() || "NaN".equalsIgnoreCase(raw)) {
+            return Double.NaN;
+        }
+
+        try {
+            return Double.parseDouble(raw);
+        } catch (NumberFormatException ignored) {
+            return Double.NaN;
+        }
     }
 
     private void addPriceRow(
@@ -257,25 +302,10 @@ public class SignalHistoryView extends ScrollView {
     }
 
     private String formatPrice(String symbol, double value) {
-        if (Double.isNaN(value) || Double.isInfinite(value) || value <= 0) {
+        if (!MarketPriceFormatter.isValid(value)) {
             return "--";
         }
-
-        String normalized = symbol == null
-                ? ""
-                : symbol.toUpperCase(Locale.US).replace("/", "");
-
-        int decimals;
-
-        if (normalized.contains("JPY")) {
-            decimals = 3;
-        } else if (normalized.contains("XAU")) {
-            decimals = 2;
-        } else {
-            decimals = 5;
-        }
-
-        return String.format(Locale.US, "%." + decimals + "f", value);
+        return MarketPriceFormatter.format(symbol, value);
     }
 
     private void addCardDivider(LinearLayout parent) {
@@ -362,7 +392,7 @@ public class SignalHistoryView extends ScrollView {
     }
 
     private void confirmClear() {
-        if (store == null) {
+        if (store == null || !isActivitySafe()) {
             return;
         }
 
@@ -377,6 +407,16 @@ public class SignalHistoryView extends ScrollView {
                     }
                 })
                 .show();
+    }
+
+    private boolean isActivitySafe() {
+        if (activity.isFinishing()) {
+            return false;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
+            return !activity.isDestroyed();
+        }
+        return true;
     }
 
     private Button createButton(String label, int color) {
