@@ -1,6 +1,7 @@
 package com.forexpilot.aipro;
 
 import java.util.List;
+import java.util.Locale;
 
 public class MarketDataManager {
 
@@ -32,30 +33,31 @@ public class MarketDataManager {
             return;
         }
 
-        if (symbol == null || symbol.trim().isEmpty()) {
+        String cleanSymbol = normalizeToken(symbol);
+        if (cleanSymbol == null) {
             notifyError(callback, "INVALID MARKET SYMBOL");
             return;
         }
 
-        if (timeframe == null || timeframe.trim().isEmpty()) {
+        String cleanTimeframe = normalizeToken(timeframe);
+        if (cleanTimeframe == null) {
             notifyError(callback, "INVALID TIMEFRAME");
             return;
         }
 
         try {
             provider.requestCandles(
-                    symbol.trim(),
-                    timeframe.trim(),
+                    cleanSymbol,
+                    cleanTimeframe,
                     callback
             );
         } catch (RuntimeException error) {
             String message = error.getMessage();
+            String safeMessage = (message == null || message.trim().isEmpty())
+                    ? "MARKET DATA REQUEST FAILED"
+                    : message.trim();
 
-            if (message == null || message.trim().isEmpty()) {
-                message = "MARKET DATA REQUEST FAILED";
-            }
-
-            notifyError(callback, message);
+            notifyError(callback, safeMessage);
         }
     }
 
@@ -67,36 +69,42 @@ public class MarketDataManager {
             return;
         }
 
-        if (symbol == null || symbol.trim().isEmpty()) {
-            callback.onQuoteError(
-                    symbol,
-                    "INVALID MARKET SYMBOL"
-            );
+        String safeSymbol = symbol == null ? "" : symbol.trim();
+        String cleanSymbol = normalizeToken(safeSymbol);
+
+        if (cleanSymbol == null) {
+            notifyQuoteError(callback, safeSymbol, "INVALID MARKET SYMBOL");
             return;
         }
 
         if (!(provider instanceof MarketQuoteProvider)) {
-            callback.onQuoteError(
-                    symbol,
-                    "LIVE QUOTE PROVIDER NOT AVAILABLE"
-            );
+            notifyQuoteError(callback, cleanSymbol, "LIVE QUOTE PROVIDER NOT AVAILABLE");
             return;
         }
 
+        MarketQuoteProvider quoteProvider = (MarketQuoteProvider) provider;
+
         try {
-            ((MarketQuoteProvider) provider).requestQuote(
-                    symbol.trim(),
+            quoteProvider.requestQuote(
+                    cleanSymbol,
                     callback
             );
         } catch (RuntimeException error) {
             String message = error.getMessage();
+            String safeMessage = (message == null || message.trim().isEmpty())
+                    ? "LIVE QUOTE REQUEST FAILED"
+                    : message.trim();
 
-            if (message == null || message.trim().isEmpty()) {
-                message = "LIVE QUOTE REQUEST FAILED";
-            }
-
-            callback.onQuoteError(symbol, message);
+            notifyQuoteError(callback, cleanSymbol, safeMessage);
         }
+    }
+
+    private String normalizeToken(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim().toUpperCase(Locale.US);
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     private void notifyError(
@@ -109,6 +117,22 @@ public class MarketDataManager {
 
         try {
             callback.onError(message);
+        } catch (RuntimeException ignored) {
+            // Prevent callback failures from crashing the app.
+        }
+    }
+
+    private void notifyQuoteError(
+            MarketQuoteProvider.QuoteCallback callback,
+            String symbol,
+            String message
+    ) {
+        if (callback == null) {
+            return;
+        }
+
+        try {
+            callback.onQuoteError(symbol, message);
         } catch (RuntimeException ignored) {
             // Prevent callback failures from crashing the app.
         }
