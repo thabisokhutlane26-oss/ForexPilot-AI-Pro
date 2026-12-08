@@ -49,11 +49,7 @@ public final class MarketWatchEngine {
         }
 
         public String getChangeLabel() {
-            return String.format(
-                    Locale.US,
-                    "%+.2f%%",
-                    changePercent
-            );
+            return MarketPriceFormatter.formatChange(changePercent);
         }
     }
 
@@ -142,14 +138,20 @@ public final class MarketWatchEngine {
                 lows,
                 latestPrice
         );
+        if (!validPrice(support)) {
+            support = lowestLowInWindow(data, barsBack, latestPrice);
+        }
 
         double resistance = nearestAbove(
                 highs,
                 latestPrice
         );
+        if (!validPrice(resistance)) {
+            resistance = highestHighInWindow(data, barsBack, latestPrice);
+        }
 
         return new Result(
-                symbol.trim(),
+                symbol.trim().toUpperCase(Locale.US),
                 latestPrice,
                 change,
                 direction,
@@ -168,10 +170,14 @@ public final class MarketWatchEngine {
 
         for (Candle candle : candles) {
             if (candle == null || !validCandle(candle)) {
-                return null;
+                continue;
             }
 
             result.add(candle);
+        }
+
+        if (result.size() < MIN_CANDLES) {
+            return null;
         }
 
         Collections.sort(
@@ -221,7 +227,7 @@ public final class MarketWatchEngine {
                 || !validPrice(low)
                 || !validPrice(close)
                 || !validNumber(volume)
-                || volume < 0) {
+                || volume < 0.0) {
             return false;
         }
 
@@ -458,8 +464,42 @@ public final class MarketWatchEngine {
         return result;
     }
 
+    private static double lowestLowInWindow(
+            List<Candle> candles,
+            int barsBack,
+            double latestPrice
+    ) {
+        int start = Math.max(0, candles.size() - 1 - barsBack);
+        double minLow = Double.NaN;
+        for (int i = start; i < candles.size(); i++) {
+            double low = candles.get(i).getLow();
+            if (validPrice(low) && low < latestPrice
+                    && (Double.isNaN(minLow) || low < minLow)) {
+                minLow = low;
+            }
+        }
+        return minLow;
+    }
+
+    private static double highestHighInWindow(
+            List<Candle> candles,
+            int barsBack,
+            double latestPrice
+    ) {
+        int start = Math.max(0, candles.size() - 1 - barsBack);
+        double maxHigh = Double.NaN;
+        for (int i = start; i < candles.size(); i++) {
+            double high = candles.get(i).getHigh();
+            if (validPrice(high) && high > latestPrice
+                    && (Double.isNaN(maxHigh) || high > maxHigh)) {
+                maxHigh = high;
+            }
+        }
+        return maxHigh;
+    }
+
     private static boolean validPrice(double value) {
-        return validNumber(value) && value > 0;
+        return validNumber(value) && value > 0.0;
     }
 
     private static boolean validNumber(double value) {
