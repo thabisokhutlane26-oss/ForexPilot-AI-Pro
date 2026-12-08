@@ -738,104 +738,104 @@ private void buildDashboard() {
             "Confirmed signals will appear here.",
             13, MUTED, false));
 
-        // BOTTOM NAVIGATION: THREE MAIN PAGES ONLY
-        LinearLayout nav = new LinearLayout(this);
-        nav.setOrientation(LinearLayout.HORIZONTAL);
-        nav.setPadding(dp(3), dp(5), dp(3), dp(5));
-        nav.setBackgroundColor(CARD);
+            // BOTTOM NAVIGATION: THREE MAIN PAGES ONLY
+    LinearLayout nav = new LinearLayout(this);
+    nav.setOrientation(LinearLayout.HORIZONTAL);
+    nav.setPadding(dp(3), dp(5), dp(3), dp(5));
+    nav.setBackgroundColor(CARD);
 
-        String[] labels = {
-                "⌂\nHOME",
-                "▥\nCHARTS",
-                "⚙\nSETTINGS"
-        };
+    String[] labels = {
+            "⌂\nHOME",
+            "▥\nCHARTS",
+            "⚙\nSETTINGS"
+    };
 
-        for (int i = 0; i < labels.length; i++) {
-            final int page = i;
+    for (int i = 0; i < labels.length; i++) {
+        final int page = i;
 
-            Button button = new Button(this);
-            navigationButtons[i] = button;
-            button.setText(labels[i]);
-            button.setTextSize(9);
-            button.setAllCaps(false);
-            button.setMinWidth(0);
-            button.setMinimumWidth(0);
-            button.setPadding(
-                    dp(1), dp(2), dp(1), dp(2));
-            button.setTextColor(WHITE);
+        Button button = new Button(this);
+        navigationButtons[i] = button;
+        button.setText(labels[i]);
+        button.setTextSize(9);
+        button.setAllCaps(false);
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+        button.setPadding(
+                dp(1), dp(2), dp(1), dp(2));
+        button.setTextColor(WHITE);
 
-            button.setOnClickListener(
-                    v -> showPage(page));
+        button.setOnClickListener(
+                v -> showPage(page));
 
-            LinearLayout.LayoutParams navParams =
-                    new LinearLayout.LayoutParams(
-                            0, dp(57), 1f);
+        LinearLayout.LayoutParams navParams =
+                new LinearLayout.LayoutParams(
+                        0, dp(57), 1f);
 
-            navParams.setMargins(
-                    dp(2), 0, dp(2), 0);
+        navParams.setMargins(
+                dp(2), 0, dp(2), 0);
 
-            nav.addView(button, navParams);
-        }
-
-        root.addView(nav);
-        setContentView(root);
-
-        // MARKET SELECTION
-        marketSpinner.setOnItemSelectedListener(
-                new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(
-                    AdapterView<?> parent,
-                    View view,
-                    int position,
-                    long id) {
-
-                String value = markets[position];
-
-                if (value.equals(selectedMarket)) return;
-
-                selectedMarket = value;
-                marketName.setText(value);
-                resetForNewSelection();
-            }
-
-            @Override
-            public void onNothingSelected(
-                    AdapterView<?> parent) {
-            }
-        });                    
-
-        // TIMEFRAME SELECTION
-        timeframeSpinner.setOnItemSelectedListener(
-                new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(
-                    AdapterView<?> parent,
-                    View view,
-                    int position,
-                    long id) {
-
-                String value = timeframes[position];
-
-                if (value.equals(selectedTimeframe)) return;
-
-                selectedTimeframe = value;
-                momentumText.setText(
-                        "TIMEFRAME\n" + value);
-
-                resetForNewSelection();
-            }
-
-            @Override
-            public void onNothingSelected(
-                    AdapterView<?> parent) { }
-        });
-
-        resetTradeStyleDisplay();
-        showPage(currentPage);
-        updateChartModeButtons();
+        nav.addView(button, navParams);
     }
 
+    root.addView(nav);
+    setContentView(root);
+
+    // MARKET SELECTION
+    marketSpinner.setOnItemSelectedListener(
+            new AdapterView.OnItemSelectedListener() {
+        @Override
+        public void onItemSelected(
+                AdapterView<?> parent,
+                View view,
+                int position,
+                long id) {
+
+            String value = markets[position];
+
+            if (value.equals(selectedMarket)) return;
+
+            selectedMarket = value;
+            marketName.setText(value);
+            resetForNewSelection();
+        }
+
+        @Override
+        public void onNothingSelected(
+                AdapterView<?> parent) {
+        }
+    });
+
+    // TIMEFRAME SELECTION
+    timeframeSpinner.setOnItemSelectedListener(
+            new AdapterView.OnItemSelectedListener() {
+        @Override
+        public void onItemSelected(
+                AdapterView<?> parent,
+                View view,
+                int position,
+                long id) {
+
+            String value = timeframes[position];
+
+            if (value.equals(selectedTimeframe)) return;
+
+            selectedTimeframe = value;
+            momentumText.setText(
+                    "TIMEFRAME\n" + value);
+
+            resetForNewSelection();
+        }
+
+        @Override
+        public void onNothingSelected(
+                AdapterView<?> parent) {
+        }
+    });
+
+    resetTradeStyleDisplay();
+    showPage(currentPage);
+    updateChartModeButtons();
+}
     // PAGE CREATION AND NAVIGATION
 
     private LinearLayout createPage(int index) {
