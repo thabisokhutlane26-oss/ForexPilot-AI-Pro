@@ -40,6 +40,14 @@ public class MainActivity extends Activity {
     private static final int NOTIFICATION_PERMISSION_REQUEST = 4101;
     private static final long CHART_REFRESH_INTERVAL_MS = 60_000L;
 
+    private static final int PAGE_HOME = 0;
+    private static final int PAGE_CHARTS = 1;
+    private static final int PAGE_SETTINGS = 2;
+    private static final int PAGE_ANALYSIS = 3;
+    private static final int PAGE_TRADE_PLAN = 4;
+    private static final int PAGE_MARKET_WATCH = 5;
+    private static final int PAGE_SIGNAL_HISTORY = 6;
+
     private ForexChartView forexChartView;
     private SignalRepository signalRepository;
     private MarketDataProvider marketDataProvider;
@@ -103,7 +111,9 @@ public class MainActivity extends Activity {
     private View[] appPages;
     private Button[] navigationButtons;
 
-    private int currentPage = 0;
+    private int currentPage = PAGE_HOME;
+    private int selectedSettingsPage = PAGE_SETTINGS;
+
     private String selectedMarket = "EUR/USD";
     private String selectedTimeframe = "15M";
 
@@ -112,9 +122,7 @@ public class MainActivity extends Activity {
     private boolean lastForexOpen = false;
     private boolean mtfScanning = false;
 
-    // Invalidates callbacks belonging to an older market/timeframe scan.
     private int mtfGeneration = 0;
-
     private Signal pendingPrimarySignal;
 
     private final List<MultiTimeframeEngine.TimeframeResult> mtfResults =
@@ -128,10 +136,6 @@ public class MainActivity extends Activity {
 
     private final String[] timeframes = {
             "5M", "15M", "30M", "1H", "4H", "1D"
-    };
-
-    private final String[] pageNames = {
-            "HOME", "CHARTS", "ANALYSIS", "TRADE PLAN", "SETTINGS"
     };
 
     private int BACKGROUND, CARD, CARD_BORDER;
@@ -197,10 +201,10 @@ public class MainActivity extends Activity {
     }
 
     private void applyThemeColors() {
-        GREEN = Color.rgb(20, 190, 100);
-        RED = Color.rgb(230, 65, 75);
-        YELLOW = Color.rgb(225, 175, 45);
-        BLUE = Color.rgb(45, 120, 230);
+        GREEN = Color.rgb(20, 205, 125);
+        RED = Color.rgb(245, 75, 90);
+        YELLOW = Color.rgb(235, 185, 65);
+        BLUE = Color.rgb(45, 135, 245);
 
         if (lightMode) {
             BACKGROUND = Color.rgb(239, 243, 249);
@@ -211,13 +215,13 @@ public class MainActivity extends Activity {
             FIELD_BACKGROUND = Color.rgb(246, 248, 252);
             BUTTON_BACKGROUND = Color.rgb(35, 100, 210);
         } else {
-            BACKGROUND = Color.rgb(7, 11, 18);
-            CARD = Color.rgb(15, 22, 33);
-            CARD_BORDER = Color.rgb(35, 47, 64);
-            WHITE = Color.rgb(245, 248, 252);
-            MUTED = Color.rgb(145, 158, 175);
-            FIELD_BACKGROUND = Color.rgb(10, 16, 25);
-            BUTTON_BACKGROUND = Color.rgb(25, 95, 180);
+            BACKGROUND = Color.rgb(7, 12, 22);
+            CARD = Color.rgb(16, 25, 40);
+            CARD_BORDER = Color.rgb(38, 55, 78);
+            WHITE = Color.rgb(245, 248, 255);
+            MUTED = Color.rgb(145, 160, 182);
+            FIELD_BACKGROUND = Color.rgb(10, 18, 31);
+            BUTTON_BACKGROUND = Color.rgb(30, 105, 205);
         }
     }
 
@@ -225,7 +229,9 @@ public class MainActivity extends Activity {
         lightMode = !lightMode;
 
         getSharedPreferences(PREFS, MODE_PRIVATE)
-                .edit().putBoolean("light_mode", lightMode).apply();
+                .edit()
+                .putBoolean("light_mode", lightMode)
+                .apply();
 
         applyThemeColors();
         buildDashboard();
@@ -252,10 +258,12 @@ public class MainActivity extends Activity {
         header.setPadding(dp(18), dp(12), dp(18), dp(12));
         header.setBackgroundColor(CARD);
 
-        header.addView(createText("FOREXPILOT AI PRO", 23, WHITE, true));
         header.addView(createText(
-                "TRADING INTELLIGENCE  •  SAST", 11, BLUE, true),
-                params(3));
+                "FOREXPILOT AI PRO", 23, WHITE, true));
+
+        header.addView(createText(
+                "TRADING INTELLIGENCE  •  SAST",
+                11, BLUE, true), params(3));
 
         connectionStatus = createText(
                 "● CONNECTING TO MARKET", 11, YELLOW, true);
@@ -269,19 +277,21 @@ public class MainActivity extends Activity {
         appPages = new View[7];
         navigationButtons = new Button[3];
 
-        LinearLayout home = createPage(0);
-        LinearLayout charts = createPage(1);
-        LinearLayout analysis = createPage(2);
-        LinearLayout trade = createPage(3);
-        LinearLayout settings = createPage(4);
-        LinearLayout marketWatch = createPage(5);
-        LinearLayout signalHistory = createPage(6);
+        LinearLayout home = createPage(PAGE_HOME);
+        LinearLayout charts = createPage(PAGE_CHARTS);
+        LinearLayout analysis = createPage(PAGE_ANALYSIS);
+        LinearLayout trade = createPage(PAGE_TRADE_PLAN);
+        LinearLayout settings = createPage(PAGE_SETTINGS);
+        LinearLayout marketWatch = createPage(PAGE_MARKET_WATCH);
+        LinearLayout signalHistory = createPage(PAGE_SIGNAL_HISTORY);
 
-        // HOME
+        // HOME PAGE
         LinearLayout clockCard = createCard();
-        clockCard.addView(createSmallLabel("SOUTH AFRICAN MARKET CLOCK"));
+        clockCard.addView(createSmallLabel(
+                "SOUTH AFRICAN MARKET CLOCK"));
 
-        clockText = createText(" --:--:-- SAST", 27, WHITE, true);
+        clockText = createText(
+                "--:--:-- SAST", 27, WHITE, true);
         clockCard.addView(clockText, params(6));
 
         dateText = createText("--", 12, MUTED, false);
@@ -303,20 +313,25 @@ public class MainActivity extends Activity {
         marketSpinner.setSelection(indexOf(markets, selectedMarket));
         selectorCard.addView(marketSpinner, params(5));
 
-        selectorCard.addView(createSmallLabel("TIMEFRAME"), params(8));
+        selectorCard.addView(
+                createSmallLabel("TIMEFRAME"), params(8));
+
         timeframeSpinner = createSpinner(timeframes);
-        timeframeSpinner.setSelection(indexOf(timeframes, selectedTimeframe));
+        timeframeSpinner.setSelection(
+                indexOf(timeframes, selectedTimeframe));
         selectorCard.addView(timeframeSpinner, params(5));
         home.addView(selectorCard, params(8));
 
         LinearLayout priceCard = createCard();
         priceCard.addView(createSmallLabel("SELECTED MARKET"));
 
-        marketName = createText(selectedMarket, 25, WHITE, true);
+        marketName = createText(
+                selectedMarket, 25, WHITE, true);
         marketName.setGravity(Gravity.CENTER);
         priceCard.addView(marketName, params(5));
 
-        priceText = createText("PRICE  --", 20, BLUE, true);
+        priceText = createText(
+                "PRICE  --", 20, BLUE, true);
         priceText.setGravity(Gravity.CENTER);
         priceCard.addView(priceText, params(5));
         home.addView(priceCard, params(8));
@@ -324,7 +339,8 @@ public class MainActivity extends Activity {
         LinearLayout signalCard = createCard();
         signalCard.addView(createSmallLabel("AI SIGNAL"));
 
-        signalText = createText("WAIT", 38, YELLOW, true);
+        signalText = createText(
+                "WAIT", 38, YELLOW, true);
         signalText.setGravity(Gravity.CENTER);
         signalCard.addView(signalText, params(5));
 
@@ -340,12 +356,14 @@ public class MainActivity extends Activity {
         signalCard.addView(homeTradeStyleText, params(10));
 
         homeConfidenceText = createText(
-                "RULE-BASED CONFIDENCE • --", 13, MUTED, true);
+                "RULE-BASED CONFIDENCE • --",
+                13, MUTED, true);
         homeConfidenceText.setGravity(Gravity.CENTER);
         signalCard.addView(homeConfidenceText, params(5));
 
         homeReviewTimeText = createText(
-                "SUGGESTED REVIEW • --", 13, MUTED, true);
+                "SUGGESTED REVIEW • --",
+                13, MUTED, true);
         homeReviewTimeText.setGravity(Gravity.CENTER);
         signalCard.addView(homeReviewTimeText, params(5));
 
@@ -354,40 +372,41 @@ public class MainActivity extends Activity {
                 12, MUTED, false);
         homeStyleReasonText.setGravity(Gravity.CENTER);
         signalCard.addView(homeStyleReasonText, params(5));
+
         home.addView(signalCard, params(8));
 
         scanButton = createButton("SCAN MARKET");
         scanButton.setTextSize(15);
-        scanButton.setOnClickListener(v -> requestCurrentSignal());
+        scanButton.setOnClickListener(
+                v -> requestCurrentSignal());
         home.addView(scanButton, params(8));
 
         LinearLayout quickCard = createCard();
         quickCard.addView(createSmallLabel("QUICK ACCESS"));
 
         Button openChart = createButton("OPEN CHARTS");
-        openChart.setOnClickListener(v -> showPage(1));
+        openChart.setOnClickListener(
+                v -> showPage(PAGE_CHARTS));
         quickCard.addView(openChart, params(7));
 
-        Button openAnalysis = createButton("VIEW ANALYSIS");
-        openAnalysis.setOnClickListener(v -> showPage(2));
-        quickCard.addView(openAnalysis, params(7));
-
-        Button openTrade = createButton("VIEW TRADE PLAN");
-        openTrade.setOnClickListener(v -> showPage(3));
-        quickCard.addView(openTrade, params(7));
         home.addView(quickCard, params(8));
 
-        // CHARTS
+        // CHARTS PAGE
         LinearLayout chartCard = createCard();
-        chartCard.addView(createText("PRICE CHART", 19, WHITE, true));
+
         chartCard.addView(createText(
-                "Candlesticks • Line • Bars", 12, MUTED, false),
-                params(3));
+                "PRICE CHART", 19, WHITE, true));
+
+        chartCard.addView(createText(
+                "Candlesticks • Line • Bars",
+                12, MUTED, false), params(3));
 
         Button fullscreenButton =
                 createSmallActionButton("FULL SCREEN  ⛶");
+
         fullscreenButton.setOnClickListener(
                 v -> enterFullscreenChart());
+
         chartCard.addView(fullscreenButton, params(8));
 
         LinearLayout styleRow = new LinearLayout(this);
@@ -399,14 +418,17 @@ public class MainActivity extends Activity {
 
         candlesButton.setOnClickListener(
                 v -> selectChartMode(ForexChartView.MODE_CANDLES));
+
         lineButton.setOnClickListener(
                 v -> selectChartMode(ForexChartView.MODE_LINE));
+
         barsButton.setOnClickListener(
                 v -> selectChartMode(ForexChartView.MODE_BARS));
 
         styleRow.addView(candlesButton, weightParams());
         styleRow.addView(lineButton, weightParams());
         styleRow.addView(barsButton, weightParams());
+
         chartCard.addView(styleRow, params(8));
 
         forexChartView = new ForexChartView(this);
@@ -414,9 +436,11 @@ public class MainActivity extends Activity {
 
         int chartHeight =
                 getResources().getConfiguration().orientation
-                        == Configuration.ORIENTATION_LANDSCAPE ? 300 : 420;
+                        == Configuration.ORIENTATION_LANDSCAPE
+                        ? 300 : 420;
 
-        chartCard.addView(forexChartView,
+        chartCard.addView(
+                forexChartView,
                 new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         dp(chartHeight)));
@@ -425,38 +449,53 @@ public class MainActivity extends Activity {
 
         LinearLayout chartInfo = createCard();
         chartInfo.addView(createSmallLabel("CURRENT CHART"));
+
         chartInfo.addView(createText(
                 "PAIR: " + selectedMarket
                         + "\nTIMEFRAME: " + selectedTimeframe,
                 13, MUTED, false), params(6));
+
         charts.addView(chartInfo, params(8));
 
-        // MARKET ANALYSIS
+        // MARKET ANALYSIS SUBPAGE
         addSettingsBackButton(analysis, "MARKET ANALYSIS");
+
         LinearLayout analysisCard = createCard();
         analysisCard.addView(createText(
                 "MARKET ANALYSIS", 19, WHITE, true));
+
         analysisCard.addView(createText(
-                "Trend and momentum from available market candles",
-                12, MUTED, false), params(3));
+                "Trend and momentum from available market candles.",
+                12, MUTED, false), params(4));
 
         LinearLayout row1 = createMetricRow();
+
         trendText = createMetric("TREND", "--");
-        momentumText = createMetric("TIMEFRAME", selectedTimeframe);
+        momentumText = createMetric(
+                "TIMEFRAME", selectedTimeframe);
+
         row1.addView(trendText, weightParams());
         row1.addView(momentumText, weightParams());
+
         analysisCard.addView(row1, params(8));
         analysis.addView(analysisCard, params(8));
 
         LinearLayout mtfCard = createCard();
-        mtfCard.addView(createText(
-                "MULTI-TIMEFRAME CONFIRMATION", 16, WHITE, true));
 
-        HorizontalScrollView horizontal = new HorizontalScrollView(this);
+        mtfCard.addView(createText(
+                "MULTI-TIMEFRAME CONFIRMATION",
+                16, WHITE, true));
+
+        HorizontalScrollView horizontal =
+                new HorizontalScrollView(this);
+
         horizontal.setHorizontalScrollBarEnabled(false);
 
-        LinearLayout timeframeRow = new LinearLayout(this);
-        timeframeRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout timeframeRow =
+                new LinearLayout(this);
+
+        timeframeRow.setOrientation(
+                LinearLayout.HORIZONTAL);
 
         mtf5mText = createTimeframeBox("5M\nWAIT");
         mtf15mText = createTimeframeBox("15M\nWAIT");
@@ -476,26 +515,39 @@ public class MainActivity extends Activity {
         mtfCard.addView(horizontal, params(8));
 
         mtfConfluenceText = createText(
-                "MTF CONFLUENCE • WAIT", 13, YELLOW, true);
-        mtfCard.addView(mtfConfluenceText, params(10));
+                "MTF CONFLUENCE • WAIT",
+                13, YELLOW, true);
+
+        mtfCard.addView(mtfConfluenceText, params(8));
         analysis.addView(mtfCard, params(8));
 
         // TRADE PLAN
         addSettingsBackButton(trade, "TRADE PLAN");
+
         LinearLayout tradeCard = createCard();
-        tradeCard.addView(createText("TRADE PLAN", 21, WHITE, true));
+
+        tradeCard.addView(createText(
+                "TRADE PLAN", 21, WHITE, true));
+
         tradeCard.addView(createText(
                 "Trade levels appear after signal confirmation.",
                 12, MUTED, false), params(4));
 
-        tradeStyleText = createTradeRow("TRADE STYLE", YELLOW);
-        confidenceText = createTradeRow("RULE-BASED CONFIDENCE", MUTED);
-        reviewTimeText = createTradeRow("SUGGESTED REVIEW", MUTED);
+        tradeStyleText = createTradeRow(
+                "TRADE STYLE", YELLOW);
+
+        confidenceText = createTradeRow(
+                "RULE-BASED CONFIDENCE", MUTED);
+
+        reviewTimeText = createTradeRow(
+                "SUGGESTED REVIEW", MUTED);
 
         styleReasonText = createText(
                 "Waiting for confirmed timeframe agreement.",
                 12, MUTED, false);
-        styleReasonText.setPadding(dp(12), dp(8), dp(12), dp(8));
+
+        styleReasonText.setPadding(
+                dp(12), dp(8), dp(12), dp(8));
 
         tradeCard.addView(tradeStyleText, params(10));
         tradeCard.addView(confidenceText, params(6));
@@ -515,70 +567,100 @@ public class MainActivity extends Activity {
         tradeCard.addView(tp3Text, params(6));
 
         Button tradeScan = createButton("SCAN FOR A TRADE");
-        tradeScan.setOnClickListener(v -> requestCurrentSignal());
+
+        tradeScan.setOnClickListener(
+                v -> requestCurrentSignal());
+
         tradeCard.addView(tradeScan, params(12));
         trade.addView(tradeCard, params(8));
 
         // SETTINGS HUB
         LinearLayout hubCard = createCard();
-        hubCard.addView(createText("SETTINGS HUB", 19, WHITE, true));
+
+        hubCard.addView(createText(
+                "SETTINGS HUB", 19, WHITE, true));
+
         hubCard.addView(createText(
                 "Open your tools and manage your trading workspace.",
                 12, MUTED, false), params(4));
 
-        Button marketWatchButton = createButton("MARKET WATCH  →");
+        Button marketWatchButton =
+                createButton("MARKET WATCH  →");
+
         marketWatchButton.setOnClickListener(v -> {
-            showPage(5);
+            showPage(PAGE_MARKET_WATCH);
             loadMarketWatch();
         });
+
         hubCard.addView(marketWatchButton, params(8));
 
-        Button historyButton = createButton("SIGNAL HISTORY  →");
+        Button historyButton =
+                createButton("SIGNAL HISTORY  →");
+
         historyButton.setOnClickListener(v -> {
-            showPage(6);
+            showPage(PAGE_SIGNAL_HISTORY);
             loadSignalHistory();
         });
+
         hubCard.addView(historyButton, params(7));
 
-        Button analysisButton = createButton("MARKET ANALYSIS  →");
-        analysisButton.setOnClickListener(v -> showPage(2));
+        Button analysisButton =
+                createButton("MARKET ANALYSIS  →");
+
+        analysisButton.setOnClickListener(
+                v -> showPage(PAGE_ANALYSIS));
+
         hubCard.addView(analysisButton, params(7));
 
-        Button tradePlanButton = createButton("TRADE PLAN  →");
-        tradePlanButton.setOnClickListener(v -> showPage(3));
+        Button tradePlanButton =
+                createButton("TRADE PLAN  →");
+
+        tradePlanButton.setOnClickListener(
+                v -> showPage(PAGE_TRADE_PLAN));
+
         hubCard.addView(tradePlanButton, params(7));
 
         settings.addView(hubCard, params(8));
 
         // APPEARANCE SETTINGS
         LinearLayout appearanceCard = createCard();
+
         appearanceCard.addView(createText(
                 "APPEARANCE", 18, WHITE, true));
+
         appearanceCard.addView(createText(
-                "Change the app color theme.", 12, MUTED, false),
-                params(4));
+                "Change the app color theme.",
+                12, MUTED, false), params(4));
 
         themeButton = createButton("");
         updateThemeButtonText();
-        themeButton.setOnClickListener(v -> toggleTheme());
+
+        themeButton.setOnClickListener(
+                v -> toggleTheme());
+
         appearanceCard.addView(themeButton, params(8));
         settings.addView(appearanceCard, params(8));
 
         // MARKET SETTINGS
         LinearLayout settingsCard = createCard();
+
         settingsCard.addView(createText(
                 "MARKET SETTINGS", 18, WHITE, true));
+
         settingsCard.addView(createText(
                 "Default market: " + selectedMarket
-                        + "\nSelected timeframe: " + selectedTimeframe
-                        + "\n\nMarket data availability depends on "
-                        + "configured market access.",
+                        + "\nSelected timeframe: "
+                        + selectedTimeframe,
                 13, MUTED, false), params(8));
+
         settings.addView(settingsCard, params(8));
 
+        // FOREX SESSIONS • SAST
         LinearLayout sessionsCard = createCard();
+
         sessionsCard.addView(createText(
-                "FOREX SESSIONS • SAST", 17, WHITE, true));
+                "FOREX SESSIONS • SAST",
+                17, WHITE, true));
 
         sydneySessionText = createSessionRow("SYDNEY");
         tokyoSessionText = createSessionRow("TOKYO");
@@ -589,11 +671,16 @@ public class MainActivity extends Activity {
         sessionsCard.addView(tokyoSessionText, params(6));
         sessionsCard.addView(londonSessionText, params(6));
         sessionsCard.addView(newYorkSessionText, params(6));
+
         settings.addView(sessionsCard, params(8));
 
+        // ABOUT
         LinearLayout aboutCard = createCard();
+
         aboutCard.addView(createText(
-                "ABOUT FOREXPILOT AI PRO", 16, WHITE, true));
+                "ABOUT FOREXPILOT AI PRO",
+                16, WHITE, true));
+
         aboutCard.addView(createText(
                 "Market scanner"
                         + "\nMulti-timeframe confirmation"
@@ -602,38 +689,54 @@ public class MainActivity extends Activity {
                         + "\n\nSignals are informational and are not "
                         + "financial advice.",
                 13, MUTED, false), params(6));
+
         settings.addView(aboutCard, params(8));
 
         // MARKET WATCH SUBPAGE
-        addSettingsBackButton(marketWatch, "MARKET WATCH");
+        addSettingsBackButton(
+                marketWatch, "MARKET WATCH");
+
         marketWatchBody = new LinearLayout(this);
-        marketWatchBody.setOrientation(LinearLayout.VERTICAL);
-        marketWatch.addView(marketWatchBody, params(8));
+        marketWatchBody.setOrientation(
+                LinearLayout.VERTICAL);
+
+        marketWatch.addView(
+                marketWatchBody, params(8));
+
         marketWatchBody.addView(createText(
-                "Open Market Watch to load live market structure.",
+                "Open Market Watch to load market structure.",
                 13, MUTED, false));
 
         // SIGNAL HISTORY SUBPAGE
-        addSettingsBackButton(signalHistory, "SIGNAL HISTORY");
+        addSettingsBackButton(
+                signalHistory, "SIGNAL HISTORY");
+
         signalHistoryBody = new LinearLayout(this);
-        signalHistoryBody.setOrientation(LinearLayout.VERTICAL);
-        signalHistory.addView(signalHistoryBody, params(8));
+        signalHistoryBody.setOrientation(
+                LinearLayout.VERTICAL);
+
+        signalHistory.addView(
+                signalHistoryBody, params(8));
+
         signalHistoryBody.addView(createText(
                 "Confirmed signals will appear here.",
                 13, MUTED, false));
 
-        // BOTTOM NAVIGATION: ONLY THREE MAIN PAGES
+        // BOTTOM NAVIGATION: THREE MAIN PAGES ONLY
         LinearLayout nav = new LinearLayout(this);
         nav.setOrientation(LinearLayout.HORIZONTAL);
         nav.setPadding(dp(3), dp(5), dp(3), dp(5));
         nav.setBackgroundColor(CARD);
 
         String[] labels = {
-                "⌂\nHOME", "▥\nCHARTS", "⚙\nSETTINGS"
+                "⌂\nHOME",
+                "▥\nCHARTS",
+                "⚙\nSETTINGS"
         };
 
         for (int i = 0; i < labels.length; i++) {
             final int page = i;
+
             Button button = new Button(this);
             navigationButtons[i] = button;
             button.setText(labels[i]);
@@ -641,25 +744,38 @@ public class MainActivity extends Activity {
             button.setAllCaps(false);
             button.setMinWidth(0);
             button.setMinimumWidth(0);
-            button.setPadding(dp(1), dp(2), dp(1), dp(2));
+            button.setPadding(
+                    dp(1), dp(2), dp(1), dp(2));
             button.setTextColor(WHITE);
-            button.setOnClickListener(v -> showPage(page));
+
+            button.setOnClickListener(
+                    v -> showPage(page));
 
             LinearLayout.LayoutParams navParams =
-                    new LinearLayout.LayoutParams(0, dp(57), 1f);
-            navParams.setMargins(dp(2), 0, dp(2), 0);
+                    new LinearLayout.LayoutParams(
+                            0, dp(57), 1f);
+
+            navParams.setMargins(
+                    dp(2), 0, dp(2), 0);
+
             nav.addView(button, navParams);
         }
 
         root.addView(nav);
         setContentView(root);
 
+        // MARKET SELECTION
         marketSpinner.setOnItemSelectedListener(
                 new AdapterView.OnItemSelectedListener() {
             @Override
-            public void onItemSelected(AdapterView<?> parent,
-                                       View view, int position, long id) {
+            public void onItemSelected(
+                    AdapterView<?> parent,
+                    View view,
+                    int position,
+                    long id) {
+
                 String value = markets[position];
+
                 if (value.equals(selectedMarket)) return;
 
                 selectedMarket = value;
@@ -668,24 +784,34 @@ public class MainActivity extends Activity {
             }
 
             @Override
-            public void onNothingSelected(AdapterView<?> parent) { }
+            public void onNothingSelected(
+                    AdapterView<?> parent) { }
         });
 
+        // TIMEFRAME SELECTION
         timeframeSpinner.setOnItemSelectedListener(
                 new AdapterView.OnItemSelectedListener() {
             @Override
-            public void onItemSelected(AdapterView<?> parent,
-                                       View view, int position, long id) {
+            public void onItemSelected(
+                    AdapterView<?> parent,
+                    View view,
+                    int position,
+                    long id) {
+
                 String value = timeframes[position];
+
                 if (value.equals(selectedTimeframe)) return;
 
                 selectedTimeframe = value;
-                momentumText.setText("TIMEFRAME\n" + value);
+                momentumText.setText(
+                        "TIMEFRAME\n" + value);
+
                 resetForNewSelection();
             }
 
             @Override
-            public void onNothingSelected(AdapterView<?> parent) { }
+            public void onNothingSelected(
+                    AdapterView<?> parent) { }
         });
 
         resetTradeStyleDisplay();
@@ -693,69 +819,7 @@ public class MainActivity extends Activity {
         updateChartModeButtons();
     }
 
-    // CHART STYLE CONTROLS
-
-    private void selectChartMode(int mode) {
-        chartMode = mode;
-
-        chartPreferences.edit()
-                .putInt("chart_mode", chartMode)
-                .apply();
-
-        if (forexChartView != null) {
-            forexChartView.setChartMode(chartMode);
-        }
-
-        updateChartModeButtons();
-    }
-
-    private void updateChartModeButtons() {
-        if (candlesButton == null) return;
-
-        setActionButtonSelected(
-                candlesButton,
-                chartMode == ForexChartView.MODE_CANDLES);
-
-        setActionButtonSelected(
-                lineButton,
-                chartMode == ForexChartView.MODE_LINE);
-
-        setActionButtonSelected(
-                barsButton,
-                chartMode == ForexChartView.MODE_BARS);
-    }
-
-    private void setActionButtonSelected(
-            Button button, boolean selected) {
-
-        if (button == null) return;
-
-        GradientDrawable background = new GradientDrawable();
-        background.setCornerRadius(dp(9));
-        background.setColor(
-                selected ? BUTTON_BACKGROUND : FIELD_BACKGROUND);
-        background.setStroke(
-                dp(1), selected ? BLUE : CARD_BORDER);
-
-        button.setBackground(background);
-        button.setTextColor(selected ? Color.WHITE : MUTED);
-    }
-
-    private Button createSmallActionButton(String label) {
-        Button button = new Button(this);
-        button.setText(label);
-        button.setTextSize(10);
-        button.setAllCaps(false);
-        button.setMinWidth(0);
-        button.setMinimumWidth(0);
-        button.setPadding(dp(2), dp(5), dp(2), dp(5));
-        button.setTextColor(WHITE);
-        button.setBackground(createRoundedBackground(
-                FIELD_BACKGROUND, CARD_BORDER, 9));
-        return button;
-    }
-
-    // GENERAL PAGE HELPERS
+    // PAGE CREATION AND NAVIGATION
 
     private LinearLayout createPage(int index) {
         ScrollView scroll = new ScrollView(this);
@@ -764,20 +828,25 @@ public class MainActivity extends Activity {
 
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(12), dp(8), dp(12), dp(16));
-        scroll.addView(body);
+        body.setPadding(
+                dp(12), dp(8), dp(12), dp(16));
 
+        scroll.addView(body);
         appPages[index] = scroll;
 
-        pageContainer.addView(scroll, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT));
+        pageContainer.addView(
+                scroll,
+                new FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT));
 
         return body;
     }
 
     private void showPage(int index) {
-        if (appPages == null || navigationButtons == null) return;
+        if (appPages == null || navigationButtons == null) {
+            return;
+        }
 
         currentPage = Math.max(
                 0, Math.min(index, appPages.length - 1));
@@ -785,39 +854,54 @@ public class MainActivity extends Activity {
         for (int i = 0; i < appPages.length; i++) {
             if (appPages[i] != null) {
                 appPages[i].setVisibility(
-                        i == currentPage ? View.VISIBLE : View.GONE);
+                        i == currentPage
+                                ? View.VISIBLE : View.GONE);
             }
         }
 
-        int activeNavigation = currentPage == 0 ? 0
-                : currentPage == 1 ? 1 : 2;
+        int activeNavigation =
+                currentPage == PAGE_HOME ? 0
+                : currentPage == PAGE_CHARTS ? 1 : 2;
 
         for (int i = 0; i < navigationButtons.length; i++) {
             Button button = navigationButtons[i];
             if (button == null) continue;
 
-            GradientDrawable background = new GradientDrawable();
+            GradientDrawable background =
+                    new GradientDrawable();
+
             background.setCornerRadius(dp(10));
             background.setColor(
-                    i == activeNavigation ? BUTTON_BACKGROUND : CARD);
+                    i == activeNavigation
+                            ? BUTTON_BACKGROUND : CARD);
 
             button.setBackground(background);
             button.setTextColor(
-                    i == activeNavigation ? Color.WHITE : MUTED);
+                    i == activeNavigation ? WHITE : MUTED);
         }
     }
 
     private void addSettingsBackButton(
             LinearLayout page, String title) {
-        Button back = createButton("←  BACK TO SETTINGS");
+
+        Button back = createButton(
+                "←  BACK TO SETTINGS");
+
         back.setTextSize(11);
-        back.setOnClickListener(v -> showPage(4));
+        back.setOnClickListener(
+                v -> showPage(PAGE_SETTINGS));
+
         page.addView(back, params(5));
-        page.addView(createText(title, 19, WHITE, true), params(5));
+        page.addView(
+                createText(title, 19, WHITE, true),
+                params(5));
     }
+
+    // MARKET WATCH
 
     private void loadMarketWatch() {
         if (marketWatchBody == null) return;
+
         marketWatchBody.removeAllViews();
 
         if (marketDataProvider == null) {
@@ -834,29 +918,38 @@ public class MainActivity extends Activity {
                     selectedMarket = symbol;
 
                     if (marketSpinner != null) {
-                        marketSpinner.setSelection(indexOf(markets, symbol));
+                        marketSpinner.setSelection(
+                                indexOf(markets, symbol));
                     }
 
-                    if (marketName != null) marketName.setText(symbol);
+                    if (marketName != null) {
+                        marketName.setText(symbol);
+                    }
 
                     resetForNewSelection();
-                    showPage(1);
+                    showPage(PAGE_CHARTS);
                 });
 
-        marketWatchBody.addView(view,
+        marketWatchBody.addView(
+                view,
                 new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT));
     }
 
+    // SIGNAL HISTORY
+
     private void loadSignalHistory() {
         if (signalHistoryBody == null) return;
+
         signalHistoryBody.removeAllViews();
 
         SignalHistoryView view =
-                new SignalHistoryView(this, signalHistoryStore);
+                new SignalHistoryView(
+                        this, signalHistoryStore);
 
-        signalHistoryBody.addView(view,
+        signalHistoryBody.addView(
+                view,
                 new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -870,10 +963,15 @@ public class MainActivity extends Activity {
         }
     }
 
-    private int indexOf(String[] values, String target) {
+    private int indexOf(
+            String[] values, String target) {
+
         for (int i = 0; i < values.length; i++) {
-            if (values[i].equals(target)) return i;
+            if (values[i].equals(target)) {
+                return i;
+            }
         }
+
         return 0;
     }
 
@@ -956,8 +1054,8 @@ public class MainActivity extends Activity {
 
         if (styleReasonText != null) {
             styleReasonText.setText(plan.getReason()
-                    + "\n\nReview time is a reminder to reassess the market, "
-                    + "not a guaranteed exit time.");
+                    + "\n\nReview time is a reminder to reassess "
+                    + "the market, not a guaranteed exit time.");
             styleReasonText.setTextColor(MUTED);
         }
     }
@@ -971,12 +1069,14 @@ public class MainActivity extends Activity {
         }
 
         if (homeConfidenceText != null) {
-            homeConfidenceText.setText("RULE-BASED CONFIDENCE • --");
+            homeConfidenceText.setText(
+                    "RULE-BASED CONFIDENCE • --");
             homeConfidenceText.setTextColor(MUTED);
         }
 
         if (homeReviewTimeText != null) {
-            homeReviewTimeText.setText("SUGGESTED REVIEW • --");
+            homeReviewTimeText.setText(
+                    "SUGGESTED REVIEW • --");
             homeReviewTimeText.setTextColor(MUTED);
         }
 
@@ -992,12 +1092,14 @@ public class MainActivity extends Activity {
         }
 
         if (confidenceText != null) {
-            confidenceText.setText("RULE-BASED CONFIDENCE       --");
+            confidenceText.setText(
+                    "RULE-BASED CONFIDENCE       --");
             confidenceText.setTextColor(MUTED);
         }
 
         if (reviewTimeText != null) {
-            reviewTimeText.setText("SUGGESTED REVIEW             --");
+            reviewTimeText.setText(
+                    "SUGGESTED REVIEW             --");
             reviewTimeText.setTextColor(MUTED);
         }
 
@@ -1009,7 +1111,6 @@ public class MainActivity extends Activity {
     }
 
     private void resetForNewSelection() {
-        // Invalidate every callback from the previous selection.
         mtfGeneration++;
         mtfScanning = false;
         pendingPrimarySignal = null;
@@ -1034,7 +1135,8 @@ public class MainActivity extends Activity {
         }
 
         if (momentumText != null) {
-            momentumText.setText("TIMEFRAME\n" + selectedTimeframe);
+            momentumText.setText(
+                    "TIMEFRAME\n" + selectedTimeframe);
         }
 
         if (connectionStatus != null) {
@@ -1055,7 +1157,8 @@ public class MainActivity extends Activity {
 
         requestChartCandles();
 
-        if (signalRepository != null && isForexMarketOpen(new Date())) {
+        if (signalRepository != null
+                && isForexMarketOpen(new Date())) {
             requestCurrentSignal();
         }
     }
@@ -1066,25 +1169,29 @@ public class MainActivity extends Activity {
         Date now = new Date();
 
         SimpleDateFormat timeFormat =
-                new SimpleDateFormat("HH:mm:ss", Locale.ENGLISH);
+                new SimpleDateFormat(
+                        "HH:mm:ss", Locale.ENGLISH);
 
         timeFormat.setTimeZone(
                 TimeZone.getTimeZone("Africa/Johannesburg"));
 
         SimpleDateFormat dateFormat =
                 new SimpleDateFormat(
-                        "EEEE • dd MMMM yyyy", Locale.ENGLISH);
+                        "EEEE • dd MMMM yyyy",
+                        Locale.ENGLISH);
 
         dateFormat.setTimeZone(
                 TimeZone.getTimeZone("Africa/Johannesburg"));
 
         if (clockText != null) {
-            clockText.setText(timeFormat.format(now) + " SAST");
+            clockText.setText(
+                    timeFormat.format(now) + " SAST");
         }
 
         if (dateText != null) {
             dateText.setText(
-                    dateFormat.format(now).toUpperCase(Locale.ENGLISH));
+                    dateFormat.format(now)
+                            .toUpperCase(Locale.ENGLISH));
         }
 
         boolean open = isForexMarketOpen(now);
@@ -1094,7 +1201,8 @@ public class MainActivity extends Activity {
                     ? "● FOREX MARKET OPEN"
                     : "● FOREX MARKET CLOSED");
 
-            forexStatusText.setTextColor(open ? GREEN : RED);
+            forexStatusText.setTextColor(
+                    open ? GREEN : RED);
         }
 
         if (nextMarketText != null) {
@@ -1115,7 +1223,8 @@ public class MainActivity extends Activity {
             scanButton.setAlpha(open ? 1f : 0.45f);
         }
 
-        if (open && !lastForexOpen && signalRepository != null) {
+        if (open && !lastForexOpen
+                && signalRepository != null) {
             requestCurrentSignal();
         }
 
@@ -1175,7 +1284,8 @@ public class MainActivity extends Activity {
         if (view == null) return;
 
         Calendar local = Calendar.getInstance(
-                TimeZone.getTimeZone(zone), Locale.ENGLISH);
+                TimeZone.getTimeZone(zone),
+                Locale.ENGLISH);
 
         local.setTime(new Date());
 
@@ -1191,7 +1301,8 @@ public class MainActivity extends Activity {
                 && minutes < closeHour * 60;
 
         SimpleDateFormat format =
-                new SimpleDateFormat("HH:mm", Locale.ENGLISH);
+                new SimpleDateFormat(
+                        "HH:mm", Locale.ENGLISH);
 
         format.setTimeZone(TimeZone.getTimeZone(zone));
         String localTime = format.format(new Date());
@@ -1268,7 +1379,8 @@ public class MainActivity extends Activity {
             public void onSignal(Signal signal) {
                 runOnUiThread(() -> {
                     if (signal == null
-                            || !selectedMarket.equals(signal.getSymbol())
+                            || !selectedMarket.equals(
+                                    signal.getSymbol())
                             || !selectedTimeframe.equals(
                                     signal.getTimeframe())) {
                         return;
@@ -1289,7 +1401,8 @@ public class MainActivity extends Activity {
                     pendingPrimarySignal = signal;
                     resetTradeStyleDisplay();
                     updatePrimaryDashboard(signal);
-                    requestMultiTimeframeAnalysis(signal.getSymbol());
+                    requestMultiTimeframeAnalysis(
+                            signal.getSymbol());
                 });
             }
 
@@ -1350,7 +1463,9 @@ public class MainActivity extends Activity {
                     new MarketDataManager.MarketDataCallback() {
 
                 @Override
-                public void onCandlesReceived(List<Candle> candles) {
+                public void onCandlesReceived(
+                        List<Candle> candles) {
+
                     if (candles == null || candles.isEmpty()) {
                         callback.onError("NO CANDLE DATA");
                         return;
@@ -1398,8 +1513,9 @@ public class MainActivity extends Activity {
         final String timeframe = selectedTimeframe;
 
         if (connectionStatus != null) {
-            connectionStatus.setText("● LOADING CHART • "
-                    + market + " • " + timeframe);
+            connectionStatus.setText(
+                    "● LOADING CHART • "
+                            + market + " • " + timeframe);
             connectionStatus.setTextColor(YELLOW);
         }
 
@@ -1409,7 +1525,9 @@ public class MainActivity extends Activity {
                 new MarketDataManager.MarketDataCallback() {
 
             @Override
-            public void onCandlesReceived(List<Candle> candles) {
+            public void onCandlesReceived(
+                    List<Candle> candles) {
+
                 runOnUiThread(() -> {
                     if (!market.equals(selectedMarket)
                             || !timeframe.equals(selectedTimeframe)) {
@@ -1429,25 +1547,32 @@ public class MainActivity extends Activity {
                         forexChartView.setCandles(candles);
                     }
 
-                    Candle latest = candles.get(candles.size() - 1);
+                    Candle latest =
+                            candles.get(candles.size() - 1);
 
                     if (latest != null
                             && isFinite(latest.getClose())
                             && priceText != null) {
-                        priceText.setText("PRICE  "
-                                + formatPrice(
-                                        market, latest.getClose()));
+
+                        priceText.setText(
+                                "PRICE  "
+                                        + formatPrice(
+                                                market,
+                                                latest.getClose()));
                     }
 
                     boolean open =
                             isForexMarketOpen(new Date());
 
                     if (connectionStatus != null) {
-                        connectionStatus.setText((open
-                                ? "● LIVE CHART • "
-                                : "● HISTORICAL CHART • ")
-                                + market + " • " + timeframe
-                                + " • " + candles.size() + " CANDLES");
+                        connectionStatus.setText(
+                                (open
+                                        ? "● LIVE CHART • "
+                                        : "● HISTORICAL CHART • ")
+                                        + market + " • "
+                                        + timeframe + " • "
+                                        + candles.size()
+                                        + " CANDLES");
 
                         connectionStatus.setTextColor(
                                 open ? GREEN : MUTED);
@@ -1461,8 +1586,10 @@ public class MainActivity extends Activity {
                     if (market.equals(selectedMarket)
                             && isFinite(price)
                             && priceText != null) {
+
                         priceText.setText(
-                                "PRICE  " + formatPrice(market, price));
+                                "PRICE  "
+                                        + formatPrice(market, price));
                     }
                 });
             }
@@ -1482,9 +1609,10 @@ public class MainActivity extends Activity {
                     }
 
                     if (nextMarketText != null) {
-                        nextMarketText.setText("CHART ERROR • "
-                                + (message == null
-                                ? "UNKNOWN ERROR" : message));
+                        nextMarketText.setText(
+                                "CHART ERROR • "
+                                        + (message == null
+                                        ? "UNKNOWN ERROR" : message));
                         nextMarketText.setTextColor(RED);
                     }
                 });
@@ -1506,7 +1634,6 @@ public class MainActivity extends Activity {
         final String market = selectedMarket;
         final String timeframe = selectedTimeframe;
 
-        // Cancel any previous MTF sequence before starting another scan.
         mtfGeneration++;
         mtfScanning = false;
         pendingPrimarySignal = null;
@@ -1517,8 +1644,8 @@ public class MainActivity extends Activity {
         resetTradeStyleDisplay();
 
         if (connectionStatus != null) {
-            connectionStatus.setText("● SCANNING "
-                    + market + " • " + timeframe);
+            connectionStatus.setText(
+                    "● SCANNING " + market + " • " + timeframe);
             connectionStatus.setTextColor(YELLOW);
         }
 
@@ -1607,12 +1734,13 @@ public class MainActivity extends Activity {
                                     market, timeframe, candles);
 
                     if (result == null) {
-                        result = new MultiTimeframeEngine.TimeframeResult(
-                                timeframe,
-                                Signal.Direction.WAIT,
-                                "DATA ERROR",
-                                Double.NaN,
-                                Double.NaN);
+                        result =
+                                new MultiTimeframeEngine.TimeframeResult(
+                                        timeframe,
+                                        Signal.Direction.WAIT,
+                                        "DATA ERROR",
+                                        Double.NaN,
+                                        Double.NaN);
                     }
 
                     mtfResults.add(result);
@@ -1673,6 +1801,8 @@ public class MainActivity extends Activity {
         });
     }
 
+    // MULTI-TIMEFRAME CONFIRMATION
+
     private boolean hasCompleteMtfData() {
         if (mtfResults.size() != timeframes.length) {
             return false;
@@ -1719,7 +1849,8 @@ public class MainActivity extends Activity {
                         pendingPrimarySignal.getSymbol())
                 || !selectedTimeframe.equals(
                         pendingPrimarySignal.getTimeframe())) {
-            finishMtfWithWait("PRIMARY SIGNAL OR MARKET CHANGED");
+            finishMtfWithWait(
+                    "PRIMARY SIGNAL OR MARKET CHANGED");
             return;
         }
 
@@ -1736,26 +1867,27 @@ public class MainActivity extends Activity {
             return;
         }
 
-        mtfConfluenceText.setText("MTF CONFLUENCE • BUY "
-                + confluence.getBuyCount()
-                + " • SELL " + confluence.getSellCount()
-                + " • WAIT " + confluence.getWaitCount()
-                + " • STRENGTH " + confluence.getStrength());
+        mtfConfluenceText.setText(
+                "MTF CONFLUENCE • BUY "
+                        + confluence.getBuyCount()
+                        + " • SELL " + confluence.getSellCount()
+                        + " • WAIT " + confluence.getWaitCount()
+                        + " • STRENGTH " + confluence.getStrength());
 
         Signal.Direction primary =
                 pendingPrimarySignal.getDirection();
 
-        Signal.Direction mtf = confluence.getDirection();
+        Signal.Direction mtf =
+                confluence.getDirection();
 
         boolean primaryTrade =
                 primary == Signal.Direction.BUY
-                || primary == Signal.Direction.SELL;
+                        || primary == Signal.Direction.SELL;
 
         boolean mtfTrade =
                 mtf == Signal.Direction.BUY
-                || mtf == Signal.Direction.SELL;
+                        || mtf == Signal.Direction.SELL;
 
-        // Require complete data, matching direction and stronger agreement.
         boolean confirmed = primaryTrade
                 && mtfTrade
                 && primary == mtf
@@ -1767,10 +1899,11 @@ public class MainActivity extends Activity {
                             pendingPrimarySignal, mtfResults);
 
             if (plan == null || !plan.isTradeAllowed()) {
-                finishMtfWithWait("NO SUITABLE STYLE • "
-                        + (plan == null
-                        ? "INSUFFICIENT CONFIRMATION"
-                        : plan.getReason()));
+                finishMtfWithWait(
+                        "NO SUITABLE STYLE • "
+                                + (plan == null
+                                ? "INSUFFICIENT CONFIRMATION"
+                                : plan.getReason()));
                 return;
             }
 
@@ -1788,10 +1921,14 @@ public class MainActivity extends Activity {
 
             updateTradeStyleDisplay(plan);
 
-            String historyKey = pendingPrimarySignal.getSymbol()
-                    + "|" + pendingPrimarySignal.getTimeframe()
-                    + "|" + pendingPrimarySignal.getDirection().name()
-                    + "|" + pendingPrimarySignal.getEntry();
+            String historyKey =
+                    pendingPrimarySignal.getSymbol()
+                            + "|"
+                            + pendingPrimarySignal.getTimeframe()
+                            + "|"
+                            + pendingPrimarySignal.getDirection().name()
+                            + "|"
+                            + pendingPrimarySignal.getEntry();
 
             if (signalHistoryStore != null
                     && !historyKey.equals(lastSavedHistoryKey)) {
@@ -1822,7 +1959,6 @@ public class MainActivity extends Activity {
     }
 
     private void finishMtfWithWait(String reason) {
-        // Invalidate any callback still pending for this scan.
         mtfGeneration++;
         mtfScanning = false;
         pendingPrimarySignal = null;
@@ -1852,6 +1988,8 @@ public class MainActivity extends Activity {
         }
     }
 
+    // MTF DISPLAY
+
     private void resetMtfDisplay() {
         setMtfBox(mtf5mText, "5M", Signal.Direction.WAIT);
         setMtfBox(mtf15mText, "15M", Signal.Direction.WAIT);
@@ -1870,6 +2008,7 @@ public class MainActivity extends Activity {
     private void updateMtfBox(
             String timeframe,
             MultiTimeframeEngine.TimeframeResult result) {
+
         if (result != null) {
             setMtfBox(
                     getMtfTextView(timeframe),
@@ -1891,24 +2030,33 @@ public class MainActivity extends Activity {
             TextView view,
             String timeframe,
             Signal.Direction direction) {
+
         if (view == null) return;
 
         String label = direction == null
                 ? "WAIT" : direction.name();
 
         view.setText(timeframe + "\n" + label);
+
         view.setTextColor(
                 direction == Signal.Direction.BUY ? GREEN
-                : direction == Signal.Direction.SELL ? RED
-                : YELLOW);
+                        : direction == Signal.Direction.SELL ? RED
+                        : YELLOW);
     }
+
+    // UI CREATION HELPERS
 
     private TextView createSessionRow(String name) {
         TextView view = createText(
-                "● " + name + "     CHECKING...", 12, MUTED, true);
-        view.setPadding(dp(12), dp(12), dp(12), dp(12));
+                "● " + name + "     CHECKING...",
+                12, MUTED, true);
+
+        view.setPadding(
+                dp(12), dp(12), dp(12), dp(12));
+
         view.setBackground(createRoundedBackground(
                 FIELD_BACKGROUND, CARD_BORDER, 12));
+
         return view;
     }
 
@@ -1923,12 +2071,16 @@ public class MainActivity extends Activity {
 
             private TextView styleText(View view) {
                 TextView text = (TextView) view;
+
                 text.setTextColor(
                         lightMode ? Color.BLACK : Color.WHITE);
+
                 text.setBackgroundColor(
                         lightMode ? Color.WHITE : FIELD_BACKGROUND);
+
                 text.setPadding(
                         dp(12), dp(10), dp(12), dp(10));
+
                 return text;
             }
 
@@ -1937,8 +2089,10 @@ public class MainActivity extends Activity {
                     int position,
                     View convertView,
                     android.view.ViewGroup parent) {
-                return styleText(super.getView(
-                        position, convertView, parent));
+
+                return styleText(
+                        super.getView(
+                                position, convertView, parent));
             }
 
             @Override
@@ -1946,8 +2100,10 @@ public class MainActivity extends Activity {
                     int position,
                     View convertView,
                     android.view.ViewGroup parent) {
-                return styleText(super.getDropDownView(
-                        position, convertView, parent));
+
+                return styleText(
+                        super.getDropDownView(
+                                position, convertView, parent));
             }
         };
 
@@ -1955,33 +2111,48 @@ public class MainActivity extends Activity {
         return spinner;
     }
 
-    private TextView createMetric(String label, String value) {
+    private TextView createMetric(
+            String label, String value) {
+
         TextView view = createText(
                 label + "\n" + value, 14, WHITE, true);
+
         view.setGravity(Gravity.CENTER);
+
         view.setPadding(
                 dp(10), dp(15), dp(10), dp(15));
+
         view.setBackground(createRoundedBackground(
                 FIELD_BACKGROUND, CARD_BORDER, 14));
+
         return view;
     }
 
-    private TextView createTradeRow(String label, int color) {
+    private TextView createTradeRow(
+            String label, int color) {
+
         TextView view = createText(
                 label + "                         --",
                 13, color, true);
+
         view.setPadding(
                 dp(12), dp(14), dp(8), dp(14));
+
         view.setBackground(createRoundedBackground(
                 FIELD_BACKGROUND, CARD_BORDER, 10));
+
         return view;
     }
 
     private TextView createTimeframeBox(String text) {
-        TextView view = createText(text, 12, WHITE, true);
+        TextView view = createText(
+                text, 12, WHITE, true);
+
         view.setGravity(Gravity.CENTER);
+
         view.setPadding(
                 dp(16), dp(14), dp(16), dp(14));
+
         view.setBackground(createRoundedBackground(
                 FIELD_BACKGROUND, CARD_BORDER, 12));
 
@@ -1989,8 +2160,10 @@ public class MainActivity extends Activity {
                 new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.WRAP_CONTENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT);
+
         p.setMargins(0, 0, dp(7), 0);
         view.setLayoutParams(p);
+
         return view;
     }
 
@@ -2002,23 +2175,33 @@ public class MainActivity extends Activity {
 
     private LinearLayout createCard() {
         LinearLayout card = new LinearLayout(this);
+
         card.setOrientation(LinearLayout.VERTICAL);
+
         card.setPadding(
                 dp(14), dp(14), dp(14), dp(14));
+
         card.setBackground(createRoundedBackground(
                 CARD, CARD_BORDER, 16));
+
         return card;
     }
 
     private GradientDrawable createRoundedBackground(
-            int color, int strokeColor, int radius) {
-        GradientDrawable background = new GradientDrawable();
+            int color,
+            int strokeColor,
+            int radius) {
+
+        GradientDrawable background =
+                new GradientDrawable();
+
         background.setColor(color);
         background.setCornerRadius(dp(radius));
 
         if (strokeColor != 0) {
             background.setStroke(dp(1), strokeColor);
         }
+
         return background;
     }
 
@@ -2027,7 +2210,9 @@ public class MainActivity extends Activity {
                 new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT);
+
         p.topMargin = dp(topMargin);
+
         return p;
     }
 
@@ -2037,32 +2222,40 @@ public class MainActivity extends Activity {
                         0,
                         LinearLayout.LayoutParams.WRAP_CONTENT,
                         1);
+
         p.setMargins(dp(4), 0, dp(4), 0);
+
         return p;
     }
 
-    // REQUIRED HELPERS
+    // GENERAL HELPERS
 
     private int dp(float value) {
         return (int) (value
-                * getResources().getDisplayMetrics().density + 0.5f);
+                * getResources().getDisplayMetrics().density
+                + 0.5f);
     }
 
-    // Android API 23 compatible finite-number check.
     private boolean isFinite(double value) {
-        return !Double.isNaN(value) && !Double.isInfinite(value);
+        return !Double.isNaN(value)
+                && !Double.isInfinite(value);
     }
 
     private TextView createText(
-            String text, float size, int color, boolean bold) {
+            String text,
+            float size,
+            int color,
+            boolean bold) {
 
         TextView view = new TextView(this);
+
         view.setText(text);
         view.setTextSize(size);
         view.setTextColor(color);
 
         if (bold) {
-            view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            view.setTypeface(
+                    Typeface.DEFAULT, Typeface.BOLD);
         }
 
         return view;
@@ -2074,22 +2267,29 @@ public class MainActivity extends Activity {
 
     private Button createButton(String text) {
         Button button = new Button(this);
+
         button.setText(text);
         button.setTextSize(12);
         button.setTextColor(Color.WHITE);
         button.setAllCaps(false);
-        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        button.setTypeface(
+                Typeface.DEFAULT, Typeface.BOLD);
         button.setMinHeight(dp(46));
 
-        GradientDrawable background = new GradientDrawable();
+        GradientDrawable background =
+                new GradientDrawable();
+
         background.setColor(BUTTON_BACKGROUND);
         background.setCornerRadius(dp(12));
+
         button.setBackground(background);
 
         return button;
     }
 
-    private String formatPrice(String symbol, double value) {
+    private String formatPrice(
+            String symbol, double value) {
+
         if (!isFinite(value)) return "--";
 
         if ("USD/JPY".equalsIgnoreCase(symbol)) {
@@ -2103,31 +2303,40 @@ public class MainActivity extends Activity {
         return String.format(Locale.US, "%.5f", value);
     }
 
+    // DASHBOARD UPDATES
+
     private void updatePrimaryDashboard(Signal signal) {
         if (signal == null
                 || !selectedMarket.equals(signal.getSymbol())
-                || !selectedTimeframe.equals(signal.getTimeframe())) {
+                || !selectedTimeframe.equals(
+                        signal.getTimeframe())) {
             return;
         }
 
         if (isFinite(signal.getEntry()) && priceText != null) {
-            priceText.setText("PRICE  "
-                    + formatPrice(signal.getSymbol(), signal.getEntry()));
+            priceText.setText(
+                    "PRICE  "
+                            + formatPrice(
+                                    signal.getSymbol(),
+                                    signal.getEntry()));
         }
 
         if (trendText != null) {
-            trendText.setText("TREND\n" + signal.getTrend());
+            trendText.setText(
+                    "TREND\n" + signal.getTrend());
         }
 
         if (momentumText != null) {
-            momentumText.setText("TIMEFRAME\n" + signal.getTimeframe());
+            momentumText.setText(
+                    "TIMEFRAME\n" + signal.getTimeframe());
         }
     }
 
     private void updateDashboard(Signal signal) {
         if (signal == null
                 || !selectedMarket.equals(signal.getSymbol())
-                || !selectedTimeframe.equals(signal.getTimeframe())) {
+                || !selectedTimeframe.equals(
+                        signal.getTimeframe())) {
             return;
         }
 
@@ -2142,76 +2351,96 @@ public class MainActivity extends Activity {
         }
 
         if (connectionStatus != null) {
-            connectionStatus.setText("● LIVE DATA • MTF CONFIRMED • "
-                    + signal.getSymbol() + " • " + signal.getTimeframe());
+            connectionStatus.setText(
+                    "● LIVE DATA • MTF CONFIRMED • "
+                            + signal.getSymbol()
+                            + " • " + signal.getTimeframe());
 
             connectionStatus.setTextColor(
-                    signal.getDirection() == Signal.Direction.BUY ? GREEN
+                    signal.getDirection() == Signal.Direction.BUY
+                            ? GREEN
                             : signal.getDirection() == Signal.Direction.SELL
                             ? RED : YELLOW);
         }
 
         if (priceText != null) {
-            priceText.setText(!isFinite(signal.getEntry()) ? "PRICE  --"
-                    : "PRICE  " + formatPrice(
-                            signal.getSymbol(), signal.getEntry()));
+            priceText.setText(
+                    !isFinite(signal.getEntry())
+                            ? "PRICE  --"
+                            : "PRICE  "
+                            + formatPrice(
+                                    signal.getSymbol(),
+                                    signal.getEntry()));
         }
 
         if (signalText != null) {
-            signalText.setText(signal.getDirection().name());
+            signalText.setText(
+                    signal.getDirection().name());
+
             signalText.setTextColor(
-                    signal.getDirection() == Signal.Direction.BUY ? GREEN
+                    signal.getDirection() == Signal.Direction.BUY
+                            ? GREEN
                             : signal.getDirection() == Signal.Direction.SELL
                             ? RED : YELLOW);
         }
 
         if (trendText != null) {
-            trendText.setText("TREND\n" + signal.getTrend());
+            trendText.setText(
+                    "TREND\n" + signal.getTrend());
         }
 
         if (momentumText != null) {
-            momentumText.setText("TIMEFRAME\n" + signal.getTimeframe());
+            momentumText.setText(
+                    "TIMEFRAME\n" + signal.getTimeframe());
         }
 
         if (signal.getDirection() == Signal.Direction.BUY
                 || signal.getDirection() == Signal.Direction.SELL) {
 
             if (entryText != null) {
-                entryText.setText("ENTRY                         "
-                        + formatPrice(
-                                signal.getSymbol(), signal.getEntry()));
+                entryText.setText(
+                        "ENTRY                         "
+                                + formatPrice(
+                                        signal.getSymbol(),
+                                        signal.getEntry()));
             }
 
             if (stopLossText != null) {
-                stopLossText.setText("STOP LOSS                  "
-                        + formatPrice(
-                                signal.getSymbol(), signal.getStopLoss()));
+                stopLossText.setText(
+                        "STOP LOSS                  "
+                                + formatPrice(
+                                        signal.getSymbol(),
+                                        signal.getStopLoss()));
             }
 
             if (tp1Text != null) {
-                tp1Text.setText("TAKE PROFIT 1          "
-                        + formatPrice(
-                                signal.getSymbol(),
-                                signal.getTakeProfit1()));
+                tp1Text.setText(
+                        "TAKE PROFIT 1          "
+                                + formatPrice(
+                                        signal.getSymbol(),
+                                        signal.getTakeProfit1()));
             }
 
             if (tp2Text != null) {
-                tp2Text.setText("TAKE PROFIT 2          "
-                        + formatPrice(
-                                signal.getSymbol(),
-                                signal.getTakeProfit2()));
+                tp2Text.setText(
+                        "TAKE PROFIT 2          "
+                                + formatPrice(
+                                        signal.getSymbol(),
+                                        signal.getTakeProfit2()));
             }
 
             if (tp3Text != null) {
-                tp3Text.setText("TAKE PROFIT 3          "
-                        + formatPrice(
-                                signal.getSymbol(),
-                                signal.getTakeProfit3()));
+                tp3Text.setText(
+                        "TAKE PROFIT 3          "
+                                + formatPrice(
+                                        signal.getSymbol(),
+                                        signal.getTakeProfit3()));
             }
 
             if (forexChartView != null) {
                 forexChartView.setTradeLevels(signal);
             }
+
         } else {
             resetTradeStyleDisplay();
             clearTradeLevels();
@@ -2220,28 +2449,108 @@ public class MainActivity extends Activity {
 
     private void clearTradeLevels() {
         if (entryText != null) {
-            entryText.setText("ENTRY                         --");
+            entryText.setText(
+                    "ENTRY                         --");
         }
 
         if (stopLossText != null) {
-            stopLossText.setText("STOP LOSS                  --");
+            stopLossText.setText(
+                    "STOP LOSS                  --");
         }
 
         if (tp1Text != null) {
-            tp1Text.setText("TAKE PROFIT 1          --");
+            tp1Text.setText(
+                    "TAKE PROFIT 1          --");
         }
 
         if (tp2Text != null) {
-            tp2Text.setText("TAKE PROFIT 2          --");
+            tp2Text.setText(
+                    "TAKE PROFIT 2          --");
         }
 
         if (tp3Text != null) {
-            tp3Text.setText("TAKE PROFIT 3          --");
+            tp3Text.setText(
+                    "TAKE PROFIT 3          --");
         }
 
         if (forexChartView != null) {
             forexChartView.clearTradeLevels();
         }
+    }
+
+    // CHART STYLE CONTROLS
+
+    private void selectChartMode(int mode) {
+        chartMode = mode;
+
+        chartPreferences.edit()
+                .putInt("chart_mode", chartMode)
+                .apply();
+
+        if (forexChartView != null) {
+            forexChartView.setChartMode(chartMode);
+        }
+
+        updateChartModeButtons();
+    }
+
+    private void updateChartModeButtons() {
+        if (candlesButton == null) return;
+
+        setActionButtonSelected(
+                candlesButton,
+                chartMode == ForexChartView.MODE_CANDLES);
+
+        setActionButtonSelected(
+                lineButton,
+                chartMode == ForexChartView.MODE_LINE);
+
+        setActionButtonSelected(
+                barsButton,
+                chartMode == ForexChartView.MODE_BARS);
+    }
+
+    private void setActionButtonSelected(
+            Button button, boolean selected) {
+
+        if (button == null) return;
+
+        GradientDrawable background =
+                new GradientDrawable();
+
+        background.setCornerRadius(dp(9));
+
+        background.setColor(
+                selected ? BUTTON_BACKGROUND : FIELD_BACKGROUND);
+
+        background.setStroke(
+                dp(1),
+                selected ? BLUE : CARD_BORDER);
+
+        button.setBackground(background);
+
+        button.setTextColor(
+                selected ? Color.WHITE : MUTED);
+    }
+
+    private Button createSmallActionButton(String label) {
+        Button button = new Button(this);
+
+        button.setText(label);
+        button.setTextSize(10);
+        button.setAllCaps(false);
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+
+        button.setPadding(
+                dp(2), dp(5), dp(2), dp(5));
+
+        button.setTextColor(WHITE);
+
+        button.setBackground(createRoundedBackground(
+                FIELD_BACKGROUND, CARD_BORDER, 9));
+
+        return button;
     }
 
     // FULL-SCREEN LANDSCAPE CHART
@@ -2275,6 +2584,7 @@ public class MainActivity extends Activity {
                 getRequestedOrientation();
 
         fullscreenChartOverlay = new FrameLayout(this);
+
         fullscreenChartOverlay.setBackgroundColor(Color.BLACK);
         fullscreenChartOverlay.setFocusableInTouchMode(true);
 
@@ -2322,6 +2632,7 @@ public class MainActivity extends Activity {
                 | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
 
         decorView.setSystemUiVisibility(immersiveFlags);
+
         fullscreenChart = true;
 
         setRequestedOrientation(
@@ -2338,6 +2649,7 @@ public class MainActivity extends Activity {
 
         if (forexChartView != null
                 && forexChartView.getParent() instanceof ViewGroup) {
+
             ((ViewGroup) forexChartView.getParent())
                     .removeView(forexChartView);
         }
@@ -2383,6 +2695,8 @@ public class MainActivity extends Activity {
         chartOriginalIndex = -1;
     }
 
+    // BACK NAVIGATION
+
     @Override
     public void onBackPressed() {
         if (fullscreenChart) {
@@ -2390,26 +2704,38 @@ public class MainActivity extends Activity {
             return;
         }
 
-        if (currentPage == 2 || currentPage == 3
-                || currentPage == 5 || currentPage == 6) {
-            showPage(4);
+        if (currentPage == PAGE_ANALYSIS
+                || currentPage == PAGE_TRADE_PLAN
+                || currentPage == PAGE_MARKET_WATCH
+                || currentPage == PAGE_SIGNAL_HISTORY) {
+
+            showPage(PAGE_SETTINGS);
             return;
         }
 
-        if (currentPage != 0) {
-            showPage(0);
+        if (currentPage != PAGE_HOME) {
+            showPage(PAGE_HOME);
             return;
         }
 
         super.onBackPressed();
     }
 
+    // ACTIVITY CLEANUP
+
     @Override
     protected void onDestroy() {
         mtfGeneration++;
 
-        clockHandler.removeCallbacks(clockRunnable);
-        chartRefreshHandler.removeCallbacks(chartRefreshRunnable);
+        if (clockHandler != null && clockRunnable != null) {
+            clockHandler.removeCallbacks(clockRunnable);
+        }
+
+        if (chartRefreshHandler != null
+                && chartRefreshRunnable != null) {
+            chartRefreshHandler.removeCallbacks(
+                    chartRefreshRunnable);
+        }
 
         if (signalAlertCoordinator != null) {
             signalAlertCoordinator.stop();
