@@ -1266,8 +1266,6 @@ public class MarketWatchView extends ScrollView {
         scanGeneration++;
         scanning = false;
 
-        handler.removeCallbacksAndMessages(null);
-
         super.onDetachedFromWindow();
     }
 }
