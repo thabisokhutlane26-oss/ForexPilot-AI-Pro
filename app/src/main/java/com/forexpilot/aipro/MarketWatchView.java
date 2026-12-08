@@ -47,7 +47,7 @@ public class MarketWatchView extends ScrollView {
 
     // Space API requests to protect the available request allowance.
     private static final long REQUEST_SPACING =
-            8_000L;
+            20_000L;
 
     private final Activity activity;
     private final MarketDataProvider provider;
