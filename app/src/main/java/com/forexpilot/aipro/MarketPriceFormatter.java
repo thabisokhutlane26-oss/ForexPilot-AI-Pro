@@ -1,4 +1,3 @@
-
 package com.forexpilot.aipro;
 
 import java.util.Locale;
@@ -39,16 +38,27 @@ public final class MarketPriceFormatter {
     }
 
     public static String formatChange(double percent) {
-        if (!isValid(percent)) {
+        if (!isValidChange(percent)) {
             return "--";
         }
 
-        return String.format(Locale.US, "%+.2f%%", percent);
+        return String.format(
+                Locale.US,
+                "%+.2f%%",
+                percent
+        );
     }
 
     public static boolean isValid(double value) {
+        return isValidNumber(value) && value > 0;
+    }
+
+    public static boolean isValidChange(double value) {
+        return isValidNumber(value);
+    }
+
+    private static boolean isValidNumber(double value) {
         return !Double.isNaN(value)
-                && !Double.isInfinite(value)
-                && value > 0;
+                && !Double.isInfinite(value);
     }
 }
