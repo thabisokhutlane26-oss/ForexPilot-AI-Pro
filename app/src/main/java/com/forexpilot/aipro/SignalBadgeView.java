@@ -11,17 +11,17 @@ import java.util.Locale;
 
 public class SignalBadgeView extends View {
 
-    private final Paint backgroundPaint =
-            new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint backgroundPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint titlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint detailPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-    private final Paint borderPaint =
-            new Paint(Paint.ANTI_ALIAS_FLAG);
-
-    private final Paint titlePaint =
-            new Paint(Paint.ANTI_ALIAS_FLAG);
-
-    private final Paint detailPaint =
-            new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final int bgColor = Color.rgb(14, 20, 31);
+    private final int buyColor = Color.rgb(40, 220, 125);
+    private final int sellColor = Color.rgb(255, 70, 80);
+    private final int neutralColor = Color.rgb(145, 158, 175);
+    private final int timeframeColor = Color.rgb(180, 190, 205);
+    private final int mutedDetailColor = Color.rgb(120, 132, 150);
 
     private Signal signal;
 
@@ -30,29 +30,12 @@ public class SignalBadgeView extends View {
 
         setBackgroundColor(Color.TRANSPARENT);
 
-        backgroundPaint.setStyle(
-                Paint.Style.FILL
-        );
+        backgroundPaint.setStyle(Paint.Style.FILL);
+        borderPaint.setStyle(Paint.Style.STROKE);
+        borderPaint.setStrokeWidth(dp(1.5f));
 
-        borderPaint.setStyle(
-                Paint.Style.STROKE
-        );
-
-        borderPaint.setStrokeWidth(3f);
-
-        titlePaint.setTypeface(
-                Typeface.create(
-                        Typeface.DEFAULT,
-                        Typeface.BOLD
-                )
-        );
-
-        detailPaint.setTypeface(
-                Typeface.create(
-                        Typeface.DEFAULT,
-                        Typeface.NORMAL
-                )
-        );
+        titlePaint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+        detailPaint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.NORMAL));
 
         setFocusable(true);
     }
@@ -61,9 +44,7 @@ public class SignalBadgeView extends View {
      * Displays a real signal.
      */
     public void setSignal(Signal signal) {
-
         this.signal = signal;
-
         invalidate();
     }
 
@@ -71,276 +52,149 @@ public class SignalBadgeView extends View {
      * Clears the displayed signal.
      */
     public void clearSignal() {
-
-        signal = null;
-
+        this.signal = null;
         invalidate();
     }
 
     public boolean hasSignal() {
-
         return signal != null;
     }
 
     @Override
-    protected void onDraw(
-            Canvas canvas
-    ) {
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        int desiredWidth = MeasureSpec.getSize(widthMeasureSpec);
+        if (desiredWidth <= 0) {
+            desiredWidth = dp(280f);
+        }
 
+        int desiredHeight = dp(96f);
+        int resolvedWidth = resolveSize(desiredWidth, widthMeasureSpec);
+        int resolvedHeight = resolveSize(desiredHeight, heightMeasureSpec);
+        setMeasuredDimension(resolvedWidth, resolvedHeight);
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
 
         float width = getWidth();
         float height = getHeight();
-
-        if (width <= 0 || height <= 0) {
+        if (width <= 0f || height <= 0f) {
             return;
         }
 
-        int accentColor =
-                getAccentColor();
+        float inset = dp(4f);
+        float radius = dp(12f);
+        float left = inset;
+        float top = inset;
+        float right = width - inset;
+        float bottom = height - inset;
 
-        /*
-         * Background.
-         */
-        backgroundPaint.setColor(
-                Color.rgb(
-                        14,
-                        20,
-                        31
-                )
-        );
+        if (right <= left || bottom <= top) {
+            return;
+        }
 
-        canvas.drawRoundRect(
-                8f,
-                8f,
-                width - 8f,
-                height - 8f,
-                18f,
-                18f,
-                backgroundPaint
-        );
+        int accentColor = getAccentColor();
 
-        /*
-         * Accent border.
-         */
-        borderPaint.setColor(
-                accentColor
-        );
+        backgroundPaint.setColor(bgColor);
+        canvas.drawRoundRect(left, top, right, bottom, radius, radius, backgroundPaint);
 
-        canvas.drawRoundRect(
-                8f,
-                8f,
-                width - 8f,
-                height - 8f,
-                18f,
-                18f,
-                borderPaint
-        );
+        borderPaint.setColor(accentColor);
+        canvas.drawRoundRect(left, top, right, bottom, radius, radius, borderPaint);
 
         if (signal == null) {
-
-            drawWaiting(
-                    canvas,
-                    width,
-                    height
-            );
-
+            drawWaiting(canvas, left, top, right, bottom);
             return;
         }
 
-        Signal.Direction direction =
-                signal.getDirection();
-
+        Signal.Direction direction = signal.getDirection();
         String directionText;
-
-        if (direction
-                == Signal.Direction.BUY) {
-
+        if (direction == Signal.Direction.BUY) {
             directionText = "BUY";
-
-        } else if (
-                direction
-                        == Signal.Direction.SELL) {
-
+        } else if (direction == Signal.Direction.SELL) {
             directionText = "SELL";
-
         } else {
-
             directionText = "WAIT";
         }
 
-        /*
-         * Main signal.
-         */
-        titlePaint.setColor(
-                accentColor
-        );
+        float padX = dp(14f);
+        float maxDirectionSize = sp(24f);
+        float directionSize = Math.min(maxDirectionSize, (bottom - top) * 0.42f);
+        titlePaint.setColor(accentColor);
+        titlePaint.setTextSize(directionSize);
 
-        titlePaint.setTextSize(
-                Math.min(
-                        42f,
-                        height * 0.48f
-                )
-        );
+        float directionY = top + directionSize + dp(6f);
+        canvas.drawText(directionText, left + padX, directionY, titlePaint);
 
-        canvas.drawText(
-                directionText,
-                24f,
-                height * 0.55f,
-                titlePaint
-        );
+        detailPaint.setColor(timeframeColor);
+        detailPaint.setTextSize(sp(12f));
 
-        /*
-         * Timeframe.
-         */
-        detailPaint.setColor(
-                Color.rgb(
-                        180,
-                        190,
-                        205
-                )
-        );
-
-        detailPaint.setTextSize(18f);
-
-        String timeframe =
-                signal.getTimeframe();
-
-        if (timeframe == null
-                || timeframe.trim().isEmpty()) {
-
+        String timeframe = signal.getTimeframe();
+        if (timeframe == null || timeframe.trim().isEmpty()) {
             timeframe = "UNKNOWN";
+        } else {
+            timeframe = timeframe.trim().toUpperCase(Locale.US);
         }
 
         canvas.drawText(
                 "TIMEFRAME  " + timeframe,
-                24f,
-                height - 18f,
+                left + padX,
+                bottom - dp(10f),
                 detailPaint
         );
 
-        /*
-         * Entry price.
-         */
-        double entry =
-                signal.getEntry();
+        double entry = signal.getEntry();
+        if (MarketPriceFormatter.isValid(entry)) {
+            String formattedPrice = MarketPriceFormatter.format(signal.getSymbol(), entry);
+            String entryText = "ENTRY  " + formattedPrice;
 
-        if (isValidPrice(entry)) {
+            detailPaint.setTextSize(sp(12f));
+            float textWidth = detailPaint.measureText(entryText);
+            float xPos = Math.max(left + padX, right - padX - textWidth);
+            float yPos = top + dp(20f);
 
-            String entryText =
-                    String.format(
-                            Locale.US,
-                            "ENTRY  %.5f",
-                            entry
-                    );
-
-            float textWidth =
-                    detailPaint.measureText(
-                            entryText
-                    );
-
-            canvas.drawText(
-                    entryText,
-                    Math.max(
-                            24f,
-                            width
-                                    - textWidth
-                                    - 24f
-                    ),
-                    32f,
-                    detailPaint
-            );
+            canvas.drawText(entryText, xPos, yPos, detailPaint);
         }
     }
 
     private void drawWaiting(
             Canvas canvas,
-            float width,
-            float height
+            float left,
+            float top,
+            float right,
+            float bottom
     ) {
+        float padX = dp(14f);
 
-        titlePaint.setColor(
-                Color.rgb(
-                        145,
-                        158,
-                        175
-                )
-        );
+        titlePaint.setColor(neutralColor);
+        titlePaint.setTextSize(Math.min(sp(20f), (bottom - top) * 0.36f));
+        canvas.drawText("WAIT", left + padX, top + titlePaint.getTextSize() + dp(6f), titlePaint);
 
-        titlePaint.setTextSize(30f);
-
-        canvas.drawText(
-                "WAIT",
-                24f,
-                height * 0.55f,
-                titlePaint
-        );
-
-        detailPaint.setColor(
-                Color.rgb(
-                        120,
-                        132,
-                        150
-                )
-        );
-
-        detailPaint.setTextSize(17f);
-
-        canvas.drawText(
-                "NO CONFIRMED SIGNAL",
-                24f,
-                height - 18f,
-                detailPaint
-        );
+        detailPaint.setColor(mutedDetailColor);
+        detailPaint.setTextSize(sp(11f));
+        canvas.drawText("NO CONFIRMED SIGNAL", left + padX, bottom - dp(10f), detailPaint);
     }
 
     private int getAccentColor() {
-
         if (signal == null) {
-
-            return Color.rgb(
-                    145,
-                    158,
-                    175
-            );
+            return neutralColor;
         }
 
-        Signal.Direction direction =
-                signal.getDirection();
-
-        if (direction
-                == Signal.Direction.BUY) {
-
-            return Color.rgb(
-                    40,
-                    220,
-                    125
-            );
+        Signal.Direction direction = signal.getDirection();
+        if (direction == Signal.Direction.BUY) {
+            return buyColor;
         }
-
-        if (direction
-                == Signal.Direction.SELL) {
-
-            return Color.rgb(
-                    255,
-                    70,
-                    80
-            );
+        if (direction == Signal.Direction.SELL) {
+            return sellColor;
         }
-
-        return Color.rgb(
-                145,
-                158,
-                175
-        );
+        return neutralColor;
     }
 
-    private boolean isValidPrice(
-            double price
-    ) {
+    private int dp(float value) {
+        return Math.round(value * getContext().getResources().getDisplayMetrics().density);
+    }
 
-        return !Double.isNaN(price)
-                && !Double.isInfinite(price)
-                && price > 0;
+    private float sp(float value) {
+        return value * getContext().getResources().getDisplayMetrics().scaledDensity;
     }
 }
