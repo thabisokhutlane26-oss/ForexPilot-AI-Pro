@@ -63,6 +63,22 @@ public class TwelveDataProvider
             CopyOnWriteArrayList<MarketQuoteProvider.QuoteCallback>>
             quoteInFlight = new ConcurrentHashMap<>();
 
+    private static final ThreadLocal<SimpleDateFormat[]> DATE_FORMATS =
+            ThreadLocal.withInitial(() -> {
+                TimeZone utc = TimeZone.getTimeZone("UTC");
+                SimpleDateFormat dateTime = new SimpleDateFormat(
+                        "yyyy-MM-dd HH:mm:ss", Locale.US);
+                dateTime.setLenient(false);
+                dateTime.setTimeZone(utc);
+
+                SimpleDateFormat dateOnly = new SimpleDateFormat(
+                        "yyyy-MM-dd", Locale.US);
+                dateOnly.setLenient(false);
+                dateOnly.setTimeZone(utc);
+
+                return new SimpleDateFormat[]{dateTime, dateOnly};
+            });
+
     private static class CacheEntry {
         final List<Candle> candles;
         final long savedAt;
@@ -133,14 +149,6 @@ public class TwelveDataProvider
                 return;
             }
 
-            CopyOnWriteArrayList<MarketDataManager.MarketDataCallback>
-                    existing = inFlight.get(cacheKey);
-
-            if (existing != null) {
-                existing.add(callback);
-                return;
-            }
-
             CacheEntry cached = cache.get(cacheKey);
             long now = System.currentTimeMillis();
 
@@ -153,6 +161,14 @@ public class TwelveDataProvider
                         cached.candles,
                         singletonCallback(callback)
                 );
+                return;
+            }
+
+            CopyOnWriteArrayList<MarketDataManager.MarketDataCallback>
+                    existing = inFlight.get(cacheKey);
+
+            if (existing != null) {
+                existing.add(callback);
                 return;
             }
 
@@ -361,7 +377,7 @@ public class TwelveDataProvider
 
             if ("error".equalsIgnoreCase(
                     root.optString("status", ""))
-                    || root.has("code") && !root.has("close")) {
+                    || (root.has("code") && !root.has("close"))) {
 
                 notifyQuoteError(
                         symbol,
@@ -382,7 +398,7 @@ public class TwelveDataProvider
                     root.optString("percent_change", "")
             );
 
-            if (!isValidNumber(price) || price <= 0) {
+            if (!isValidNumber(price) || price <= 0.0) {
                 notifyQuoteError(
                         symbol,
                         callbacks,
@@ -392,17 +408,19 @@ public class TwelveDataProvider
             }
 
             if (!isValidNumber(percentChange)) {
-                notifyQuoteError(
-                        symbol,
-                        callbacks,
-                        "DAILY PERCENTAGE CHANGE UNAVAILABLE."
+                double previousClose = parseDouble(
+                        root.optString("previous_close", "")
                 );
-                return;
+                if (isValidNumber(previousClose) && previousClose > 0.0) {
+                    percentChange = ((price - previousClose) / previousClose) * 100.0;
+                } else {
+                    percentChange = Double.NaN;
+                }
             }
 
             long quoteTimestamp = parseQuoteTimestamp(root);
 
-            if (quoteTimestamp <= 0) {
+            if (quoteTimestamp <= 0L) {
                 quoteTimestamp = System.currentTimeMillis();
             }
 
@@ -448,16 +466,16 @@ public class TwelveDataProvider
     private long parseQuoteTimestamp(JSONObject root) {
         long timestamp = root.optLong("timestamp", 0L);
 
-        if (timestamp > 0) {
+        if (timestamp > 0L) {
             // Twelve Data quote timestamps are Unix seconds.
-            return timestamp < 100000000000L
+            return timestamp < 100_000_000_000L
                     ? timestamp * 1000L : timestamp;
         }
 
         String datetime = root.optString("datetime", "");
         if (!datetime.isEmpty()) {
             long parsed = parseTimestamp(datetime);
-            if (parsed > 0) return parsed;
+            if (parsed > 0L) return parsed;
         }
 
         return 0L;
@@ -617,7 +635,7 @@ public class TwelveDataProvider
             }
 
             if ("error".equalsIgnoreCase(status)
-                    || root.has("code") && !root.has("values")) {
+                    || (root.has("code") && !root.has("values"))) {
                 notifyError(callbacks,
                         "TWELVE DATA ERROR: "
                                 + (apiMessage.isEmpty()
@@ -661,7 +679,7 @@ public class TwelveDataProvider
             MarketDataManager.MarketDataCallback callback
     ) {
         List<MarketDataManager.MarketDataCallback> result =
-                new ArrayList<>();
+                new ArrayList<>(1);
         result.add(callback);
         return result;
     }
@@ -758,7 +776,7 @@ public class TwelveDataProvider
 
             if (!isValidNumber(open) || !isValidNumber(high)
                     || !isValidNumber(low) || !isValidNumber(close)
-                    || open <= 0 || high <= 0 || low <= 0 || close <= 0
+                    || open <= 0.0 || high <= 0.0 || low <= 0.0 || close <= 0.0
                     || high < Math.max(open, close)
                     || low > Math.min(open, close)
                     || high < low) {
@@ -768,12 +786,12 @@ public class TwelveDataProvider
             long timestamp = parseTimestamp(
                     item.optString("datetime"));
 
-            if (timestamp <= 0) continue;
+            if (timestamp <= 0L) continue;
 
             double volume = parseDouble(
                     item.optString("volume", "0"));
 
-            if (!isValidNumber(volume) || volume < 0) {
+            if (!isValidNumber(volume) || volume < 0.0) {
                 volume = 0.0;
             }
 
@@ -809,19 +827,9 @@ public class TwelveDataProvider
         }
 
         String value = datetime.trim();
+        SimpleDateFormat[] formats = DATE_FORMATS.get();
 
-        String[] patterns = {
-                "yyyy-MM-dd HH:mm:ss",
-                "yyyy-MM-dd"
-        };
-
-        for (String pattern : patterns) {
-            SimpleDateFormat format =
-                    new SimpleDateFormat(pattern, Locale.US);
-
-            format.setLenient(false);
-            format.setTimeZone(TimeZone.getTimeZone("UTC"));
-
+        for (SimpleDateFormat format : formats) {
             ParsePosition position = new ParsePosition(0);
             Date parsed = format.parse(value, position);
 
@@ -836,15 +844,15 @@ public class TwelveDataProvider
 
     private boolean isValidCandle(Candle candle) {
         return candle != null
-                && candle.getTimestamp() > 0
+                && candle.getTimestamp() > 0L
                 && isValidNumber(candle.getOpen())
                 && isValidNumber(candle.getHigh())
                 && isValidNumber(candle.getLow())
                 && isValidNumber(candle.getClose())
-                && candle.getOpen() > 0
-                && candle.getHigh() > 0
-                && candle.getLow() > 0
-                && candle.getClose() > 0
+                && candle.getOpen() > 0.0
+                && candle.getHigh() > 0.0
+                && candle.getLow() > 0.0
+                && candle.getClose() > 0.0
                 && candle.getHigh()
                     >= Math.max(candle.getOpen(), candle.getClose())
                 && candle.getLow()
@@ -904,21 +912,18 @@ public class TwelveDataProvider
 
     @Override
     public void stop() {
-        if (stopped) return;
-
-        stopped = true;
-
-        networkExecutor.shutdownNow();
-
-        cache.clear();
-        quoteCache.clear();
-
         synchronized (inFlight) {
+            stopped = true;
             inFlight.clear();
         }
 
         synchronized (quoteInFlight) {
             quoteInFlight.clear();
         }
+
+        networkExecutor.shutdownNow();
+
+        cache.clear();
+        quoteCache.clear();
     }
 }
