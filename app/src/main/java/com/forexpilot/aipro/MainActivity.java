@@ -247,8 +247,7 @@ public class MainActivity extends Activity {
             resetTradeStyleDisplay();
         }
     }
-
-    
+   
 private void buildDashboard() {
     LinearLayout root = new LinearLayout(this);
     root.setOrientation(LinearLayout.VERTICAL);
@@ -428,188 +427,173 @@ private void buildDashboard() {
             v -> showPage(PAGE_CHARTS));
     home.addView(openCharts, params(5));
         
-        // CHARTS PAGE
-        LinearLayout chartCard = createCard();
+        
+    // CHARTS PAGE
+    LinearLayout chartCard = createCard();
 
-        chartCard.addView(createText(
-                "PRICE CHART", 19, WHITE, true));
+    chartCard.addView(createSmallLabel("LIVE MARKET CHART"));
 
-        chartCard.addView(createText(
-                "Candlesticks • Line • Bars",
-                12, MUTED, false), params(3));
+    chartCard.addView(createText(
+            "Price action", 22, WHITE, true), params(4));
 
-        Button fullscreenButton =
-                createSmallActionButton("FULL SCREEN  ⛶");
+    chartCard.addView(createText(
+            "Candlesticks  •  Line  •  Bars",
+            11, MUTED, false), params(3));
 
-        fullscreenButton.setOnClickListener(
-                v -> enterFullscreenChart());
+    Button fullscreenButton =
+            createSmallActionButton("FULL SCREEN  ⛶");
+    fullscreenButton.setOnClickListener(
+            v -> enterFullscreenChart());
+    chartCard.addView(fullscreenButton, params(8));
 
-        chartCard.addView(fullscreenButton, params(8));
+    LinearLayout styleRow = new LinearLayout(this);
+    styleRow.setOrientation(LinearLayout.HORIZONTAL);
 
-        LinearLayout styleRow = new LinearLayout(this);
-        styleRow.setOrientation(LinearLayout.HORIZONTAL);
+    candlesButton = createSmallActionButton("CANDLES");
+    lineButton = createSmallActionButton("LINE");
+    barsButton = createSmallActionButton("BARS");
 
-        candlesButton = createSmallActionButton("CANDLES");
-        lineButton = createSmallActionButton("LINE");
-        barsButton = createSmallActionButton("BARS");
+    candlesButton.setOnClickListener(
+            v -> selectChartMode(ForexChartView.MODE_CANDLES));
+    lineButton.setOnClickListener(
+            v -> selectChartMode(ForexChartView.MODE_LINE));
+    barsButton.setOnClickListener(
+            v -> selectChartMode(ForexChartView.MODE_BARS));
 
-        candlesButton.setOnClickListener(
-                v -> selectChartMode(ForexChartView.MODE_CANDLES));
+    styleRow.addView(candlesButton, weightParams());
+    styleRow.addView(lineButton, weightParams());
+    styleRow.addView(barsButton, weightParams());
+    chartCard.addView(styleRow, params(8));
 
-        lineButton.setOnClickListener(
-                v -> selectChartMode(ForexChartView.MODE_LINE));
+    forexChartView = new ForexChartView(this);
+    forexChartView.setChartMode(chartMode);
 
-        barsButton.setOnClickListener(
-                v -> selectChartMode(ForexChartView.MODE_BARS));
+    int chartHeight =
+            getResources().getConfiguration().orientation
+                    == Configuration.ORIENTATION_LANDSCAPE
+                    ? 300 : 420;
 
-        styleRow.addView(candlesButton, weightParams());
-        styleRow.addView(lineButton, weightParams());
-        styleRow.addView(barsButton, weightParams());
+    chartCard.addView(
+            forexChartView,
+            new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(chartHeight)));
 
-        chartCard.addView(styleRow, params(8));
+    charts.addView(chartCard, params(8));
 
-        forexChartView = new ForexChartView(this);
-        forexChartView.setChartMode(chartMode);
+    LinearLayout chartInfo = createCard();
+    chartInfo.addView(createSmallLabel("CHART DETAILS"));
+    chartInfo.addView(createText(
+            "PAIR: " + selectedMarket
+                    + "\nTIMEFRAME: " + selectedTimeframe,
+            12, MUTED, false), params(5));
+    charts.addView(chartInfo, params(8));
 
-        int chartHeight =
-                getResources().getConfiguration().orientation
-                        == Configuration.ORIENTATION_LANDSCAPE
-                        ? 300 : 420;
+    // MARKET ANALYSIS PAGE
+    addSettingsBackButton(analysis, "MARKET ANALYSIS");
 
-        chartCard.addView(
-                forexChartView,
-                new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        dp(chartHeight)));
+    LinearLayout analysisCard = createCard();
+    analysisCard.addView(createText(
+            "Market structure", 20, WHITE, true));
 
-        charts.addView(chartCard, params(8));
+    analysisCard.addView(createText(
+            "Trend and momentum from available market candles.",
+            11, MUTED, false), params(4));
 
-        LinearLayout chartInfo = createCard();
-        chartInfo.addView(createSmallLabel("CURRENT CHART"));
+    LinearLayout metricRow = createMetricRow();
 
-        chartInfo.addView(createText(
-                "PAIR: " + selectedMarket
-                        + "\nTIMEFRAME: " + selectedTimeframe,
-                13, MUTED, false), params(6));
+    trendText = createMetric("TREND", "--");
+    momentumText = createMetric(
+            "TIMEFRAME", selectedTimeframe);
 
-        charts.addView(chartInfo, params(8));
+    metricRow.addView(trendText, weightParams());
+    metricRow.addView(momentumText, weightParams());
+    analysisCard.addView(metricRow, params(8));
+    analysis.addView(analysisCard, params(8));
 
-        // MARKET ANALYSIS SUBPAGE
-        addSettingsBackButton(analysis, "MARKET ANALYSIS");
+    LinearLayout mtfCard = createCard();
+    mtfCard.addView(createText(
+            "MULTI-TIMEFRAME CONFIRMATION",
+            15, WHITE, true));
 
-        LinearLayout analysisCard = createCard();
-        analysisCard.addView(createText(
-                "MARKET ANALYSIS", 19, WHITE, true));
+    HorizontalScrollView horizontal =
+            new HorizontalScrollView(this);
+    horizontal.setHorizontalScrollBarEnabled(false);
 
-        analysisCard.addView(createText(
-                "Trend and momentum from available market candles.",
-                12, MUTED, false), params(4));
+    LinearLayout timeframeRow = new LinearLayout(this);
+    timeframeRow.setOrientation(LinearLayout.HORIZONTAL);
 
-        LinearLayout row1 = createMetricRow();
+    mtf5mText = createTimeframeBox("5M\nWAIT");
+    mtf15mText = createTimeframeBox("15M\nWAIT");
+    mtf30mText = createTimeframeBox("30M\nWAIT");
+    mtf1hText = createTimeframeBox("1H\nWAIT");
+    mtf4hText = createTimeframeBox("4H\nWAIT");
+    mtf1dText = createTimeframeBox("1D\nWAIT");
 
-        trendText = createMetric("TREND", "--");
-        momentumText = createMetric(
-                "TIMEFRAME", selectedTimeframe);
+    timeframeRow.addView(mtf5mText);
+    timeframeRow.addView(mtf15mText);
+    timeframeRow.addView(mtf30mText);
+    timeframeRow.addView(mtf1hText);
+    timeframeRow.addView(mtf4hText);
+    timeframeRow.addView(mtf1dText);
 
-        row1.addView(trendText, weightParams());
-        row1.addView(momentumText, weightParams());
+    horizontal.addView(timeframeRow);
+    mtfCard.addView(horizontal, params(8));
 
-        analysisCard.addView(row1, params(8));
-        analysis.addView(analysisCard, params(8));
+    mtfConfluenceText = createText(
+            "MTF CONFLUENCE • WAIT",
+            12, YELLOW, true);
+    mtfCard.addView(mtfConfluenceText, params(8));
 
-        LinearLayout mtfCard = createCard();
+    analysis.addView(mtfCard, params(8));
 
-        mtfCard.addView(createText(
-                "MULTI-TIMEFRAME CONFIRMATION",
-                16, WHITE, true));
+    // TRADE PLAN PAGE
+    addSettingsBackButton(trade, "TRADE PLAN");
 
-        HorizontalScrollView horizontal =
-                new HorizontalScrollView(this);
+    LinearLayout tradeCard = createCard();
+    tradeCard.addView(createText(
+            "Trade setup", 21, WHITE, true));
 
-        horizontal.setHorizontalScrollBarEnabled(false);
+    tradeCard.addView(createText(
+            "Trade levels appear after signal confirmation.",
+            11, MUTED, false), params(4));
 
-        LinearLayout timeframeRow =
-                new LinearLayout(this);
+    tradeStyleText = createTradeRow(
+            "TRADE STYLE", YELLOW);
+    confidenceText = createTradeRow(
+            "RULE-BASED CONFIDENCE", MUTED);
+    reviewTimeText = createTradeRow(
+            "SUGGESTED REVIEW", MUTED);
 
-        timeframeRow.setOrientation(
-                LinearLayout.HORIZONTAL);
+    styleReasonText = createText(
+            "Waiting for confirmed timeframe agreement.",
+            11, MUTED, false);
+    styleReasonText.setPadding(
+            dp(12), dp(8), dp(12), dp(8));
 
-        mtf5mText = createTimeframeBox("5M\nWAIT");
-        mtf15mText = createTimeframeBox("15M\nWAIT");
-        mtf30mText = createTimeframeBox("30M\nWAIT");
-        mtf1hText = createTimeframeBox("1H\nWAIT");
-        mtf4hText = createTimeframeBox("4H\nWAIT");
-        mtf1dText = createTimeframeBox("1D\nWAIT");
+    tradeCard.addView(tradeStyleText, params(10));
+    tradeCard.addView(confidenceText, params(6));
+    tradeCard.addView(reviewTimeText, params(6));
+    tradeCard.addView(styleReasonText, params(6));
 
-        timeframeRow.addView(mtf5mText);
-        timeframeRow.addView(mtf15mText);
-        timeframeRow.addView(mtf30mText);
-        timeframeRow.addView(mtf1hText);
-        timeframeRow.addView(mtf4hText);
-        timeframeRow.addView(mtf1dText);
+    entryText = createTradeRow("ENTRY", BLUE);
+    stopLossText = createTradeRow("STOP LOSS", RED);
+    tp1Text = createTradeRow("TAKE PROFIT 1", GREEN);
+    tp2Text = createTradeRow("TAKE PROFIT 2", GREEN);
+    tp3Text = createTradeRow("TAKE PROFIT 3", GREEN);
 
-        horizontal.addView(timeframeRow);
-        mtfCard.addView(horizontal, params(8));
+    tradeCard.addView(entryText, params(10));
+    tradeCard.addView(stopLossText, params(6));
+    tradeCard.addView(tp1Text, params(6));
+    tradeCard.addView(tp2Text, params(6));
+    tradeCard.addView(tp3Text, params(6));
 
-        mtfConfluenceText = createText(
-                "MTF CONFLUENCE • WAIT",
-                13, YELLOW, true);
+    Button tradeScan = createButton("SCAN FOR A TRADE");
+    tradeScan.setOnClickListener(
+            v -> requestCurrentSignal());
+    tradeCard.addView(tradeScan, params(12));
 
-        mtfCard.addView(mtfConfluenceText, params(8));
-        analysis.addView(mtfCard, params(8));
-
-        // TRADE PLAN
-        addSettingsBackButton(trade, "TRADE PLAN");
-
-        LinearLayout tradeCard = createCard();
-
-        tradeCard.addView(createText(
-                "TRADE PLAN", 21, WHITE, true));
-
-        tradeCard.addView(createText(
-                "Trade levels appear after signal confirmation.",
-                12, MUTED, false), params(4));
-
-        tradeStyleText = createTradeRow(
-                "TRADE STYLE", YELLOW);
-
-        confidenceText = createTradeRow(
-                "RULE-BASED CONFIDENCE", MUTED);
-
-        reviewTimeText = createTradeRow(
-                "SUGGESTED REVIEW", MUTED);
-
-        styleReasonText = createText(
-                "Waiting for confirmed timeframe agreement.",
-                12, MUTED, false);
-
-        styleReasonText.setPadding(
-                dp(12), dp(8), dp(12), dp(8));
-
-        tradeCard.addView(tradeStyleText, params(10));
-        tradeCard.addView(confidenceText, params(6));
-        tradeCard.addView(reviewTimeText, params(6));
-        tradeCard.addView(styleReasonText, params(6));
-
-        entryText = createTradeRow("ENTRY", BLUE);
-        stopLossText = createTradeRow("STOP LOSS", RED);
-        tp1Text = createTradeRow("TAKE PROFIT 1", GREEN);
-        tp2Text = createTradeRow("TAKE PROFIT 2", GREEN);
-        tp3Text = createTradeRow("TAKE PROFIT 3", GREEN);
-
-        tradeCard.addView(entryText, params(10));
-        tradeCard.addView(stopLossText, params(6));
-        tradeCard.addView(tp1Text, params(6));
-        tradeCard.addView(tp2Text, params(6));
-        tradeCard.addView(tp3Text, params(6));
-
-        Button tradeScan = createButton("SCAN FOR A TRADE");
-
-        tradeScan.setOnClickListener(
-                v -> requestCurrentSignal());
-
-        tradeCard.addView(tradeScan, params(12));
-        trade.addView(tradeCard, params(8));
+    trade.addView(tradeCard, params(8));
 
         // SETTINGS HUB
         LinearLayout hubCard = createCard();
