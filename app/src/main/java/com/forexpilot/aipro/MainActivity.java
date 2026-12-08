@@ -802,11 +802,7 @@ public class MainActivity extends Activity {
             public void onNothingSelected(
                     AdapterView<?> parent) {
             }
-        });
-
-
-                    AdapterView<?> parent) { }
-        });
+        });                    
 
         // TIMEFRAME SELECTION
         timeframeSpinner.setOnItemSelectedListener(
