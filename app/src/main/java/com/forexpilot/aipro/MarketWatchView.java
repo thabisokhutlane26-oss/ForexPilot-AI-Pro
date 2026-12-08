@@ -1118,7 +1118,7 @@ public class MarketWatchView extends ScrollView {
                                 result.getStatusLabel(),
                                 "NOT DETECTED"
                         )
-                        + "  •  CONFIDENCE: "
+                        + "  •  SETUP SCORE: "
                         + result.getConfidenceLabel()
         );
     }
