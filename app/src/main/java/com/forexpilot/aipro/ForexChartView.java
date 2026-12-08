@@ -2,9 +2,11 @@ package com.forexpilot.aipro;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.DashPathEffect;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.graphics.Typeface;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
@@ -14,9 +16,9 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Clean price-only chart with candle, line and OHLC-bar modes.
- * Supports pinch zoom and two-axis panning while preserving the viewport
- * during normal live-data refreshes.
+ * Price chart with candle, line, and OHLC-bar modes, bottom activity bars,
+ * and pinch/button zoom with two-axis panning while preserving the viewport
+ * during live-data refreshes.
  */
 public class ForexChartView extends View {
     public static final int MODE_CANDLES = 0;
@@ -29,15 +31,16 @@ public class ForexChartView extends View {
     private final ScaleGestureDetector scaleDetector;
 
     private int chartMode = MODE_CANDLES;
-    private int backgroundColor = 0xFF101820;
-    private int gridColor = 0xFF263541;
-    private int textColor = 0xFF9EADB8;
-    private int bullColor = 0xFF26C281;
-    private int bearColor = 0xFFEF5350;
-    private int lineColor = 0xFF42A5F5;
+    private int backgroundColor = 0xFF0A1322;
+    private int gridColor = 0xFF1A2B45;
+    private int textColor = 0xFF8FA3C2;
+    private int bullColor = 0xFF14B96E;
+    private int bearColor = 0xFFEB4452;
+    private int lineColor = 0xFF3898FF;
+    private int volumeColor = 0x882463C7;
     private int entryColor = 0xFFFFC04D;
-    private int stopColor = 0xFFEF5350;
-    private int targetColor = 0xFF26C281;
+    private int stopColor = 0xFFEB4452;
+    private int targetColor = 0xFF14B96E;
 
     private float horizontalZoom = 1f;
     private float verticalZoom = 1f;
@@ -57,10 +60,10 @@ public class ForexChartView extends View {
     private int visibleEnd;
     private Signal tradeSignal;
 
-    private static final float LEFT_PAD = 12f;
-    private static final float RIGHT_PAD = 78f;
-    private static final float TOP_PAD = 18f;
-    private static final float BOTTOM_PAD = 28f;
+    private static final float LEFT_PAD = 10f;
+    private static final float RIGHT_PAD = 76f;
+    private static final float TOP_PAD = 16f;
+    private static final float BOTTOM_PAD = 26f;
     private static final float MIN_ZOOM = 0.35f;
     private static final float MAX_ZOOM = 12f;
 
@@ -80,26 +83,10 @@ public class ForexChartView extends View {
                     @Override
                     public boolean onScale(ScaleGestureDetector detector) {
                         float factor = detector.getScaleFactor();
-                        float oldHorizontal = horizontalZoom;
-                        float oldVertical = verticalZoom;
-
-                        horizontalZoom = clamp(
-                                horizontalZoom * factor, MIN_ZOOM, MAX_ZOOM);
-                        verticalZoom = clamp(
-                                verticalZoom * factor, MIN_ZOOM, MAX_ZOOM);
-
-                        float focusX = detector.getFocusX() - plot.left;
-                        float focusY = detector.getFocusY() - plot.top;
-
-                        horizontalOffset =
-                                (horizontalOffset + focusX)
-                                        * (horizontalZoom / oldHorizontal) - focusX;
-                        verticalOffset =
-                                (verticalOffset + focusY)
-                                        * (verticalZoom / oldVertical) - focusY;
-
-                        clampViewport();
-                        invalidate();
+                        applyZoomFactor(
+                                factor,
+                                detector.getFocusX() - plot.left,
+                                detector.getFocusY() - plot.top);
                         return true;
                     }
 
@@ -108,6 +95,47 @@ public class ForexChartView extends View {
                         scaling = false;
                     }
                 });
+    }
+
+    public void setZoomScale(float scale) {
+        float target = clamp(scale, MIN_ZOOM, MAX_ZOOM);
+        if (Math.abs(target - horizontalZoom) < 0.001f) {
+            return;
+        }
+        float factor = target / horizontalZoom;
+        applyZoomFactor(factor, plot.width() * 0.5f, plot.height() * 0.5f);
+    }
+
+    public float getZoomScale() {
+        return horizontalZoom;
+    }
+
+    public void resetViewport() {
+        horizontalOffset = 0f;
+        verticalOffset = 0f;
+        horizontalZoom = 1f;
+        verticalZoom = 1f;
+        clampViewport();
+        invalidate();
+    }
+
+    private void applyZoomFactor(float factor, float focusX, float focusY) {
+        float oldHorizontal = horizontalZoom;
+        float oldVertical = verticalZoom;
+
+        horizontalZoom = clamp(horizontalZoom * factor, MIN_ZOOM, MAX_ZOOM);
+        verticalZoom = clamp(verticalZoom * factor, MIN_ZOOM, MAX_ZOOM);
+
+        float safeFocusX = Float.isFinite(focusX) ? focusX : plot.width() * 0.5f;
+        float safeFocusY = Float.isFinite(focusY) ? focusY : plot.height() * 0.5f;
+
+        horizontalOffset = (horizontalOffset + safeFocusX)
+                * (horizontalZoom / oldHorizontal) - safeFocusX;
+        verticalOffset = (verticalOffset + safeFocusY)
+                * (verticalZoom / oldVertical) - safeFocusY;
+
+        clampViewport();
+        invalidate();
     }
 
     /**
@@ -226,8 +254,6 @@ public class ForexChartView extends View {
         invalidate();
     }
 
-    // Compatibility methods: this chart intentionally has no indicators
-    // or drawing tools.
     @Deprecated
     public void setDrawingTool(String ignored) { }
 
@@ -273,6 +299,8 @@ public class ForexChartView extends View {
         canvas.save();
         canvas.clipRect(plot);
 
+        drawActivityBars(canvas);
+
         if (chartMode == MODE_LINE) {
             drawLineChart(canvas);
         } else if (chartMode == MODE_BARS) {
@@ -288,34 +316,56 @@ public class ForexChartView extends View {
         drawLatestPrice(canvas);
     }
 
-    
-private void drawWatermark(Canvas canvas) {
-    paint.setStyle(Paint.Style.FILL);
-    paint.setColor(0xCCD9A441);
-    paint.setTextSize(sp(10f));
-    paint.setTypeface(android.graphics.Typeface.create(
-            "sans-serif", android.graphics.Typeface.BOLD));
-    paint.setTextAlign(Paint.Align.LEFT);
+    private void drawWatermark(Canvas canvas) {
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(0xCCD9A441);
+        paint.setTextSize(sp(10f));
+        paint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        paint.setTextAlign(Paint.Align.LEFT);
 
-    // FOREXPILOT AI PRO — TOP-LEFT CHART WATERMARK
-    canvas.drawText("FOREXPILOT AI PRO",
-            plot.left + dp(5f), plot.top + dp(13f), paint);
+        canvas.drawText("FOREXPILOT AI PRO",
+                plot.left + dp(6f), plot.top + dp(14f), paint);
 
-    paint.setTypeface(android.graphics.Typeface.DEFAULT);
-}
+        paint.setTypeface(Typeface.DEFAULT);
+    }
+
+    private void drawActivityBars(Canvas canvas) {
+        float step = getStep();
+        float barWidth = Math.max(2f, Math.min(10f, step * 0.45f));
+        float maxBarHeight = Math.max(12f, plot.height() * 0.14f);
+
+        double maxRange = 0.000001d;
+        for (int i = visibleStart; i < visibleEnd; i++) {
+            Candle c = candles.get(i);
+            maxRange = Math.max(maxRange, Math.abs(c.getHigh() - c.getLow()));
+        }
+
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(volumeColor);
+
+        for (int i = visibleStart; i < visibleEnd; i++) {
+            Candle c = candles.get(i);
+            float x = candleX(i, step);
+            double ratio = Math.min(1.0d, Math.abs(c.getHigh() - c.getLow()) / maxRange);
+            float h = (float) (ratio * maxBarHeight);
+            canvas.drawRect(
+                    x - barWidth * 0.5f,
+                    plot.bottom - h,
+                    x + barWidth * 0.5f,
+                    plot.bottom,
+                    paint);
+        }
+    }
 
     private void calculateVisibleRange() {
         float step = getStep();
         int capacity = Math.max(2, (int) (plot.width() / step));
         int count = candles.size();
 
-        // getStep() already includes horizontalZoom, so do not divide
-        // by zoom a second time.
         int visibleCount = Math.max(2, Math.min(count, capacity));
         int maxStart = Math.max(0, count - visibleCount);
         int candleShift = Math.round(horizontalOffset / step);
 
-        // The full visible window must remain within the candle history.
         visibleStart = clamp(maxStart - candleShift, 0, maxStart);
         visibleEnd = Math.min(count, visibleStart + visibleCount);
 
@@ -335,7 +385,7 @@ private void drawWatermark(Canvas canvas) {
 
         double span = Math.max(high - low,
                 Math.max(Math.abs(high) * 0.00001d, 0.000001d));
-        double padding = span * 0.08d;
+        double padding = span * 0.10d;
         double baseMin = low - padding;
         double baseMax = high + padding;
         double baseRange = Math.max(0.0000001d, baseMax - baseMin);
@@ -471,8 +521,7 @@ private void drawWatermark(Canvas canvas) {
         paint.setColor(color);
         paint.setStrokeWidth(1.2f);
         paint.setStyle(Paint.Style.STROKE);
-        paint.setPathEffect(new android.graphics.DashPathEffect(
-                new float[]{7f, 5f}, 0f));
+        paint.setPathEffect(new DashPathEffect(new float[]{7f, 5f}, 0f));
         canvas.drawLine(plot.left, y, plot.right, y, paint);
         paint.setPathEffect(null);
         paint.setStyle(Paint.Style.FILL);
@@ -486,7 +535,7 @@ private void drawWatermark(Canvas canvas) {
         for (int i = 0; i <= 6; i++) {
             double price = visibleMax - priceRange * i / 6d;
             float y = plot.top + plot.height() * i / 6f;
-            canvas.drawText(formatPrice(price), plot.right + 7f,
+            canvas.drawText(formatPrice(price), plot.right + 6f,
                     y + sp(3f), paint);
         }
     }
@@ -508,8 +557,12 @@ private void drawWatermark(Canvas canvas) {
 
         paint.setColor(color);
         paint.setStrokeWidth(1f);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setPathEffect(new DashPathEffect(new float[]{5f, 4f}, 0f));
         canvas.drawLine(plot.left, y, plot.right, y, paint);
+        paint.setPathEffect(null);
 
+        paint.setStyle(Paint.Style.FILL);
         RectF label = new RectF(plot.right + 3f, y - sp(9f),
                 getWidth() - 2f, y + sp(9f));
         canvas.drawRect(label, paint);
@@ -543,10 +596,6 @@ private void drawWatermark(Canvas canvas) {
         return Math.max(2.5f, (candleWidth + candleGap) * horizontalZoom);
     }
 
-    /**
-     * Keeps panning within the loaded candle history and limits vertical
-     * movement so the price scale cannot be lost completely.
-     */
     private void clampViewport() {
         if (candles.isEmpty()) {
             horizontalOffset = 0f;
