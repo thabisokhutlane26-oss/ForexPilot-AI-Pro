@@ -7,6 +7,7 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
 import android.os.Build;
 
 import androidx.core.app.NotificationCompat;
@@ -16,6 +17,9 @@ import java.util.Locale;
 import java.util.Set;
 
 public class SignalNotificationManager {
+
+    public static final String EXTRA_SYMBOL = "com.forexpilot.aipro.EXTRA_SYMBOL";
+    public static final String EXTRA_TIMEFRAME = "com.forexpilot.aipro.EXTRA_TIMEFRAME";
 
     private static final String CHANNEL_ID = "forexpilot_signals";
     private static final String CHANNEL_NAME = "ForexPilot Signals";
@@ -74,8 +78,9 @@ public class SignalNotificationManager {
 
         Signal.Direction direction = signal.getDirection();
 
-        if (direction != Signal.Direction.BUY
-                && direction != Signal.Direction.SELL) {
+        if ((direction != Signal.Direction.BUY
+                && direction != Signal.Direction.SELL)
+                || !signal.isActionable()) {
             return false;
         }
 
@@ -88,20 +93,8 @@ public class SignalNotificationManager {
             return false;
         }
 
-        String symbol = signal.getSymbol();
-        String timeframe = signal.getTimeframe();
-
-        if (symbol == null || symbol.trim().isEmpty()) {
-            symbol = "UNKNOWN";
-        } else {
-            symbol = symbol.trim().toUpperCase(Locale.US);
-        }
-
-        if (timeframe == null || timeframe.trim().isEmpty()) {
-            timeframe = "UNKNOWN";
-        } else {
-            timeframe = timeframe.trim().toUpperCase(Locale.US);
-        }
+        String symbol = normalizeOrFallback(signal.getSymbol(), "UNKNOWN");
+        String timeframe = normalizeOrFallback(signal.getTimeframe(), "UNKNOWN");
 
         String signalKey = createSignalKey(
                 signal, symbol, timeframe
@@ -115,28 +108,31 @@ public class SignalNotificationManager {
         String directionText = isBuy ? "BUY" : "SELL";
 
         int accentColor = isBuy
-                ? android.graphics.Color.rgb(40, 220, 125)
-                : android.graphics.Color.rgb(255, 70, 80);
+                ? Color.rgb(40, 220, 125)
+                : Color.rgb(255, 70, 80);
 
         String title = directionText + " • " + symbol;
 
-        String content =
-                timeframe
-                        + "\nEntry: " + formatPrice(signal.getEntry())
-                        + "\nSL: " + formatPrice(signal.getStopLoss())
-                        + "\nTP1: " + formatPrice(signal.getTakeProfit1())
-                        + "\nTP2: " + formatPrice(signal.getTakeProfit2())
-                        + "\nTP3: " + formatPrice(signal.getTakeProfit3());
+        String content = timeframe
+                + "\nEntry: " + formatPrice(symbol, signal.getEntry())
+                + "\nSL: " + formatPrice(symbol, signal.getStopLoss())
+                + "\nTP1: " + formatPrice(symbol, signal.getTakeProfit1())
+                + "\nTP2: " + formatPrice(symbol, signal.getTakeProfit2())
+                + "\nTP3: " + formatPrice(symbol, signal.getTakeProfit3());
 
         Intent intent = new Intent(context, MainActivity.class);
         intent.setFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK
                         | Intent.FLAG_ACTIVITY_CLEAR_TOP
         );
+        intent.putExtra(EXTRA_SYMBOL, symbol);
+        intent.putExtra(EXTRA_TIMEFRAME, timeframe);
+
+        int notificationId = createNotificationId(symbol, timeframe, direction);
 
         PendingIntent pendingIntent = PendingIntent.getActivity(
                 context,
-                createNotificationId(signal),
+                notificationId,
                 intent,
                 getPendingIntentFlags()
         );
@@ -162,7 +158,7 @@ public class SignalNotificationManager {
 
         try {
             notificationManager.notify(
-                    createNotificationId(signal),
+                    notificationId,
                     builder.build()
             );
 
@@ -170,17 +166,15 @@ public class SignalNotificationManager {
             lastSignalKey = signalKey;
             return true;
 
-        } catch (SecurityException exception) {
-            return false;
-        } catch (RuntimeException exception) {
+        } catch (SecurityException | RuntimeException exception) {
             return false;
         }
     }
 
     private boolean hasNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= 33) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             return context.checkSelfPermission(
-                    "android.permission.POST_NOTIFICATIONS")
+                    android.Manifest.permission.POST_NOTIFICATIONS)
                     == PackageManager.PERMISSION_GRANTED;
         }
 
@@ -188,6 +182,11 @@ public class SignalNotificationManager {
     }
 
     private void rememberSignal(String signalKey) {
+        if (notifiedSignalKeys.remove(signalKey)) {
+            notifiedSignalKeys.add(signalKey);
+            return;
+        }
+
         notifiedSignalKeys.add(signalKey);
 
         while (notifiedSignalKeys.size() > MAX_REMEMBERED_SIGNALS) {
@@ -216,26 +215,37 @@ public class SignalNotificationManager {
         return symbol
                 + "|" + timeframe
                 + "|" + direction
-                + "|" + formatPrice(signal.getEntry())
-                + "|" + formatPrice(signal.getStopLoss())
-                + "|" + formatPrice(signal.getTakeProfit1());
+                + "|" + formatPrice(symbol, signal.getEntry())
+                + "|" + formatPrice(symbol, signal.getStopLoss())
+                + "|" + formatPrice(symbol, signal.getTakeProfit1());
     }
 
-    private int createNotificationId(Signal signal) {
-        String key = String.valueOf(signal.getSymbol())
-                + "|" + String.valueOf(signal.getTimeframe())
-                + "|" + String.valueOf(signal.getDirection());
+    private int createNotificationId(
+            String symbol,
+            String timeframe,
+            Signal.Direction direction
+    ) {
+        String key = symbol
+                + "|" + timeframe
+                + "|" + direction;
 
         return BASE_NOTIFICATION_ID
                 + Math.abs(key.hashCode() % 1000);
     }
 
-    private String formatPrice(double price) {
-        if (Double.isNaN(price) || Double.isInfinite(price)) {
+    private String formatPrice(String symbol, double price) {
+        if (!MarketPriceFormatter.isValid(price)) {
             return "N/A";
         }
 
-        return String.format(Locale.US, "%.5f", price);
+        return MarketPriceFormatter.format(symbol, price);
+    }
+
+    private String normalizeOrFallback(String value, String fallback) {
+        if (value == null || value.trim().isEmpty()) {
+            return fallback;
+        }
+        return value.trim().toUpperCase(Locale.US);
     }
 
     private int getPendingIntentFlags() {
