@@ -18,6 +18,11 @@ public class SignalHistoryStore {
     private static final String KEY = "signals";
     private static final int MAX_RECORDS = 200;
 
+    private static final ThreadLocal<SimpleDateFormat> TIMESTAMP_FORMAT =
+            ThreadLocal.withInitial(() ->
+                    new SimpleDateFormat("dd MMM yyyy • HH:mm", Locale.getDefault())
+            );
+
     private final SharedPreferences preferences;
 
     public SignalHistoryStore(Context context) {
@@ -46,8 +51,8 @@ public class SignalHistoryStore {
         JSONObject item = new JSONObject();
 
         try {
-            String symbol = cleanText(signal.getSymbol(), "UNKNOWN");
-            String timeframe = cleanText(signal.getTimeframe(), "UNKNOWN");
+            String symbol = cleanUpperText(signal.getSymbol(), "UNKNOWN");
+            String timeframe = cleanUpperText(signal.getTimeframe(), "UNKNOWN");
             String trend = cleanText(signal.getTrend(), "UNKNOWN");
 
             Signal.Direction direction = signal.getDirection();
@@ -71,8 +76,7 @@ public class SignalHistoryStore {
             item.put("trend", trend);
 
             long timestamp = signal.getTimestamp();
-
-            if (timestamp <= 0) {
+            if (timestamp <= 0L) {
                 timestamp = System.currentTimeMillis();
             }
 
@@ -81,14 +85,16 @@ public class SignalHistoryStore {
             JSONArray updated = new JSONArray();
             updated.put(item);
 
+            int kept = 0;
             for (int i = 0;
-                 i < records.length() && i < MAX_RECORDS - 1;
+                 i < records.length() && kept < MAX_RECORDS - 1;
                  i++) {
 
                 JSONObject oldRecord = records.optJSONObject(i);
 
                 if (oldRecord != null) {
                     updated.put(oldRecord);
+                    kept++;
                 }
             }
 
@@ -127,15 +133,11 @@ public class SignalHistoryStore {
     }
 
     public static String formatTimestamp(long timestamp) {
-        if (timestamp <= 0) {
+        if (timestamp <= 0L) {
             return "--";
         }
 
-        SimpleDateFormat format = new SimpleDateFormat(
-                "dd MMM yyyy • HH:mm",
-                Locale.getDefault()
-        );
-
+        SimpleDateFormat format = TIMESTAMP_FORMAT.get();
         return format.format(new Date(timestamp));
     }
 
@@ -178,5 +180,13 @@ public class SignalHistoryStore {
         }
 
         return value.trim();
+    }
+
+    private String cleanUpperText(String value, String fallback) {
+        if (value == null || value.trim().isEmpty()) {
+            return fallback;
+        }
+
+        return value.trim().toUpperCase(Locale.US);
     }
 }
