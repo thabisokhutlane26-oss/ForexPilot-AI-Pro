@@ -3,4 +3,26 @@
 
     <string name="app_name">ForexPilot AI Pro</string>
 
+    <!-- Notification & Alert Strings -->
+    <string name="signal_channel_name">ForexPilot Signals</string>
+    <string name="signal_channel_description">ForexPilot AI Pro trading signal alerts</string>
+    <string name="price_not_available">N/A</string>
+
+    <!-- Signal History Strings -->
+    <string name="history_title">SIGNAL HISTORY</string>
+    <string name="history_subtitle">Your previously generated trading signals</string>
+    <string name="history_refresh">REFRESH</string>
+    <string name="history_clear">CLEAR HISTORY</string>
+    <string name="history_empty">NO SAVED SIGNALS YET</string>
+    <string name="history_empty_hint">New generated signals will appear here.</string>
+    <string name="history_unavailable">HISTORY STORAGE NOT AVAILABLE</string>
+    <string name="history_clear_dialog_title">CLEAR SIGNAL HISTORY?</string>
+    <string name="history_clear_dialog_message">This permanently clears all saved signal records.</string>
+    <string name="dialog_cancel">CANCEL</string>
+    <string name="dialog_clear">CLEAR</string>
+
+    <!-- Chart & Scanner Status Strings -->
+    <string name="rsi_waiting_for_data">WAITING FOR RSI DATA</string>
+    <string name="rsi_label_14">RSI 14</string>
+
 </resources>
