@@ -9,26 +9,11 @@ import android.view.View;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 public class MultiTimeframeView extends View {
 
-    private final Paint backgroundPaint =
-            new Paint(Paint.ANTI_ALIAS_FLAG);
-
-    private final Paint titlePaint =
-            new Paint(Paint.ANTI_ALIAS_FLAG);
-
-    private final Paint timeframePaint =
-            new Paint(Paint.ANTI_ALIAS_FLAG);
-
-    private final Paint signalPaint =
-            new Paint(Paint.ANTI_ALIAS_FLAG);
-
-    private final Paint detailPaint =
-            new Paint(Paint.ANTI_ALIAS_FLAG);
-
-    private final List<MultiTimeframeEngine.TimeframeResult>
-            results = new ArrayList<>();
+    private static final int EXPECTED_TIMEFRAMES = 6;
 
     private static final String[] TIMEFRAMES = {
             "5M",
@@ -39,58 +24,52 @@ public class MultiTimeframeView extends View {
             "1D"
     };
 
+    private final Paint backgroundPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint dividerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint titlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint timeframePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint signalPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint detailPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+    private final List<MultiTimeframeEngine.TimeframeResult> results = new ArrayList<>();
+
+    private final int panelColor = Color.rgb(14, 20, 31);
+    private final int dividerColor = Color.rgb(28, 40, 60);
+    private final int titleColor = Color.rgb(230, 238, 248);
+    private final int timeframeColor = Color.rgb(175, 188, 205);
+    private final int mutedColor = Color.rgb(145, 158, 175);
+    private final int detailColor = Color.rgb(120, 136, 158);
+    private final int buyColor = Color.rgb(40, 220, 125);
+    private final int sellColor = Color.rgb(255, 70, 80);
+
     public MultiTimeframeView(Context context) {
         super(context);
 
-        backgroundPaint.setStyle(
-                Paint.Style.FILL
-        );
+        backgroundPaint.setStyle(Paint.Style.FILL);
+        dividerPaint.setStyle(Paint.Style.STROKE);
+        dividerPaint.setStrokeWidth(dp(1f));
+        dividerPaint.setColor(dividerColor);
 
-        titlePaint.setTypeface(
-                Typeface.create(
-                        Typeface.DEFAULT,
-                        Typeface.BOLD
-                )
-        );
+        titlePaint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+        timeframePaint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+        signalPaint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
 
-        timeframePaint.setTypeface(
-                Typeface.create(
-                        Typeface.DEFAULT,
-                        Typeface.BOLD
-                )
-        );
-
-        signalPaint.setTypeface(
-                Typeface.create(
-                        Typeface.DEFAULT,
-                        Typeface.BOLD
-                )
-        );
-
-        setBackgroundColor(
-                Color.TRANSPARENT
-        );
-
+        setBackgroundColor(Color.TRANSPARENT);
         setFocusable(true);
     }
 
     /**
      * Supplies the real MTF results.
      */
-    public void setResults(
-            List<MultiTimeframeEngine.TimeframeResult>
-                    newResults
-    ) {
-
+    public void setResults(List<MultiTimeframeEngine.TimeframeResult> newResults) {
         results.clear();
-
         if (newResults != null) {
-
-            results.addAll(
-                    newResults
-            );
+            for (MultiTimeframeEngine.TimeframeResult r : newResults) {
+                if (r != null) {
+                    results.add(r);
+                }
+            }
         }
-
         invalidate();
     }
 
@@ -98,431 +77,247 @@ public class MultiTimeframeView extends View {
      * Clears all MTF results.
      */
     public void clearResults() {
-
         results.clear();
-
         invalidate();
     }
 
     public int getResultCount() {
-
         return results.size();
     }
 
     @Override
-    protected void onDraw(
-            Canvas canvas
-    ) {
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        int desiredWidth = MeasureSpec.getSize(widthMeasureSpec);
+        if (desiredWidth <= 0) {
+            desiredWidth = dp(320f);
+        }
 
+        int desiredHeight = dp(340f);
+        int resolvedWidth = resolveSize(desiredWidth, widthMeasureSpec);
+        int resolvedHeight = resolveSize(desiredHeight, heightMeasureSpec);
+        setMeasuredDimension(resolvedWidth, resolvedHeight);
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
 
         float width = getWidth();
         float height = getHeight();
-
-        if (width <= 0 || height <= 0) {
+        if (width <= 0f || height <= 0f) {
             return;
         }
 
-        /*
-         * Panel background.
-         */
-        backgroundPaint.setColor(
-                Color.rgb(
-                        14,
-                        20,
-                        31
-                )
-        );
+        float margin = dp(8f);
+        float radius = dp(18f);
+        float left = margin;
+        float top = margin;
+        float right = width - margin;
+        float bottom = height - margin;
 
-        canvas.drawRoundRect(
-                8f,
-                8f,
-                width - 8f,
-                height - 8f,
-                18f,
-                18f,
-                backgroundPaint
-        );
+        if (right <= left || bottom <= top) {
+            return;
+        }
 
-        drawTitle(
-                canvas
-        );
+        backgroundPaint.setColor(panelColor);
+        canvas.drawRoundRect(left, top, right, bottom, radius, radius, backgroundPaint);
+
+        drawTitle(canvas, left, top);
 
         if (results.isEmpty()) {
-
-            drawWaiting(
-                    canvas,
-                    width,
-                    height
-            );
-
+            drawWaiting(canvas, left, top, right, bottom);
             return;
         }
 
-        drawTimeframes(
-                canvas,
-                width,
-                height
-        );
+        float headerBottomY = top + dp(40f);
+        float footerTopY = bottom - dp(66f);
+        float availableRowsHeight = Math.max(dp(120f), footerTopY - headerBottomY);
+        float rowHeight = availableRowsHeight / TIMEFRAMES.length;
 
-        drawConfluence(
-                canvas,
-                width,
-                height
-        );
+        drawTimeframes(canvas, left, right, headerBottomY, rowHeight);
+        drawConfluence(canvas, left, right, footerTopY);
     }
 
-    private void drawTitle(
-            Canvas canvas
-    ) {
-
-        titlePaint.setColor(
-                Color.rgb(
-                        230,
-                        238,
-                        248
-                )
-        );
-
-        titlePaint.setTextSize(21f);
-
+    private void drawTitle(Canvas canvas, float left, float top) {
+        titlePaint.setColor(titleColor);
+        titlePaint.setTextSize(sp(14f));
         canvas.drawText(
                 "MULTI-TIMEFRAME INTELLIGENCE",
-                20f,
-                31f,
+                left + dp(12f),
+                top + dp(24f),
                 titlePaint
         );
     }
 
     private void drawTimeframes(
             Canvas canvas,
-            float width,
-            float height
+            float left,
+            float right,
+            float startY,
+            float rowHeight
     ) {
+        float xTf = left + dp(14f);
+        float xDir = left + dp(88f);
+        float xDetail = left + dp(156f);
 
-        float startY = 60f;
+        for (int i = 0; i < TIMEFRAMES.length; i++) {
+            String timeframe = TIMEFRAMES[i];
+            MultiTimeframeEngine.TimeframeResult result = findResult(timeframe);
+            float centerY = startY + (i + 0.65f) * rowHeight;
 
-        float rowHeight =
-                Math.max(
-                        32f,
-                        (height - 115f) / 6f
-                );
-
-        for (
-                int i = 0;
-                i < TIMEFRAMES.length;
-                i++
-        ) {
-
-            String timeframe =
-                    TIMEFRAMES[i];
-
-            MultiTimeframeEngine.TimeframeResult
-                    result =
-                    findResult(
-                            timeframe
-                    );
-
-            float y =
-                    startY
-                            + i * rowHeight;
-
-            drawRow(
-                    canvas,
-                    timeframe,
-                    result,
-                    y
-            );
+            drawRow(canvas, timeframe, result, xTf, xDir, xDetail, centerY);
         }
     }
 
     private void drawRow(
             Canvas canvas,
             String timeframe,
-            MultiTimeframeEngine.TimeframeResult
-                    result,
+            MultiTimeframeEngine.TimeframeResult result,
+            float xTf,
+            float xDir,
+            float xDetail,
             float y
     ) {
+        timeframePaint.setColor(timeframeColor);
+        timeframePaint.setTextSize(sp(13f));
+        canvas.drawText(timeframe, xTf, y, timeframePaint);
 
-        timeframePaint.setColor(
-                Color.rgb(
-                        175,
-                        188,
-                        205
-                )
-        );
-
-        timeframePaint.setTextSize(18f);
-
-        canvas.drawText(
-                timeframe,
-                22f,
-                y,
-                timeframePaint
-        );
-
-        String directionText =
-                "WAIT";
-
-        int directionColor =
-                Color.rgb(
-                        145,
-                        158,
-                        175
-                );
+        String directionText = "WAIT";
+        int directionColor = mutedColor;
+        String detailText = "PENDING";
 
         if (result != null) {
-
-            Signal.Direction direction =
-                    result.getDirection();
-
-            if (direction
-                    == Signal.Direction.BUY) {
-
-                directionText =
-                        "BUY";
-
-                directionColor =
-                        Color.rgb(
-                                40,
-                                220,
-                                125
-                        );
-
-            } else if (
-                    direction
-                            == Signal.Direction.SELL) {
-
-                directionText =
-                        "SELL";
-
-                directionColor =
-                        Color.rgb(
-                                255,
-                                70,
-                                80
-                        );
+            Signal.Direction direction = result.getDirection();
+            if (direction == Signal.Direction.BUY) {
+                directionText = "BUY";
+                directionColor = buyColor;
+                detailText = formatRowDetail(result, "CONFIRMED");
+            } else if (direction == Signal.Direction.SELL) {
+                directionText = "SELL";
+                directionColor = sellColor;
+                detailText = formatRowDetail(result, "CONFIRMED");
+            } else {
+                detailText = formatRowDetail(result, "WAIT");
             }
         }
 
-        signalPaint.setColor(
-                directionColor
-        );
+        signalPaint.setColor(directionColor);
+        signalPaint.setTextSize(sp(13f));
+        canvas.drawText(directionText, xDir, y, signalPaint);
 
-        signalPaint.setTextSize(18f);
+        detailPaint.setColor(detailColor);
+        detailPaint.setTextSize(sp(11f));
+        canvas.drawText(detailText, xDetail, y, detailPaint);
+    }
 
-        canvas.drawText(
-                directionText,
-                105f,
-                y,
-                signalPaint
-        );
-
-        if (result != null) {
-
-            String status =
-                    result.getDirection()
-                            == Signal.Direction.WAIT
-                            ? "WAIT"
-                            : "CONFIRMED";
-
-            detailPaint.setColor(
-                    Color.rgb(
-                            110,
-                            125,
-                            145
-                    )
-            );
-
-            detailPaint.setTextSize(14f);
-
-            canvas.drawText(
-                    status,
-                    175f,
-                    y,
-                    detailPaint
-            );
+    private String formatRowDetail(
+            MultiTimeframeEngine.TimeframeResult result,
+            String fallbackStatus
+    ) {
+        double rsi = result.getRsi();
+        if (!Double.isNaN(rsi) && !Double.isInfinite(rsi) && rsi >= 0.0 && rsi <= 100.0) {
+            return String.format(Locale.US, "%s • RSI %.0f", fallbackStatus, rsi);
         }
+        return fallbackStatus;
     }
 
     private void drawConfluence(
             Canvas canvas,
-            float width,
-            float height
+            float left,
+            float right,
+            float footerTopY
     ) {
+        canvas.drawLine(left + dp(12f), footerTopY - dp(6f), right - dp(12f), footerTopY - dp(6f), dividerPaint);
 
-        if (results.size() < 6) {
-
-            return;
-        }
-
-        MultiTimeframeEngine.ConfluenceResult
-                confluence =
-                MultiTimeframeEngine
-                        .calculateConfluence(
-                                results
-                        );
+        MultiTimeframeEngine.ConfluenceResult confluence =
+                MultiTimeframeEngine.calculateConfluence(results);
 
         if (confluence == null) {
-
             return;
         }
 
-        int buy =
-                confluence.getBuyCount();
+        int buy = confluence.getBuyCount();
+        int sell = confluence.getSellCount();
+        int wait = confluence.getWaitCount();
+        int strength = confluence.getStrength();
+        Signal.Direction direction = confluence.getDirection();
 
-        int sell =
-                confluence.getSellCount();
+        String directionText = "WAIT";
+        int directionColor = mutedColor;
 
-        int wait =
-                confluence.getWaitCount();
-
-        int strength =
-                confluence.getStrength();
-
-        Signal.Direction direction =
-                confluence.getDirection();
-
-        String directionText =
-                "WAIT";
-
-        int directionColor =
-                Color.rgb(
-                        145,
-                        158,
-                        175
-                );
-
-        if (direction
-                == Signal.Direction.BUY) {
-
-            directionText =
-                    "BUY";
-
-            directionColor =
-                    Color.rgb(
-                            40,
-                            220,
-                            125
-                    );
-
-        } else if (
-                direction
-                        == Signal.Direction.SELL) {
-
-            directionText =
-                    "SELL";
-
-            directionColor =
-                    Color.rgb(
-                            255,
-                            70,
-                            80
-                    );
+        if (direction == Signal.Direction.BUY) {
+            directionText = "BUY";
+            directionColor = buyColor;
+        } else if (direction == Signal.Direction.SELL) {
+            directionText = "SELL";
+            directionColor = sellColor;
         }
 
-        float baseY =
-                height - 72f;
+        float xLeft = left + dp(12f);
+        float countsY = footerTopY + dp(14f);
+        float summaryY = footerTopY + dp(38f);
 
-        detailPaint.setColor(
-                Color.rgb(
-                        165,
-                        178,
-                        195
-                )
-        );
-
-        detailPaint.setTextSize(15f);
-
+        detailPaint.setColor(timeframeColor);
+        detailPaint.setTextSize(sp(12f));
         canvas.drawText(
-                "BUY " + buy
-                        + "   SELL " + sell
-                        + "   WAIT " + wait,
-                20f,
-                baseY,
+                String.format(
+                        Locale.US,
+                        "BUY %d   SELL %d   WAIT %d   (%d/%d)",
+                        buy,
+                        sell,
+                        wait,
+                        Math.min(results.size(), EXPECTED_TIMEFRAMES),
+                        EXPECTED_TIMEFRAMES
+                ),
+                xLeft,
+                countsY,
                 detailPaint
         );
 
-        signalPaint.setColor(
-                directionColor
-        );
+        signalPaint.setColor(directionColor);
+        signalPaint.setTextSize(sp(14f));
+        canvas.drawText("CONFLUENCE  " + directionText, xLeft, summaryY, signalPaint);
 
-        signalPaint.setTextSize(20f);
-
+        detailPaint.setColor(timeframeColor);
+        detailPaint.setTextSize(sp(12f));
         canvas.drawText(
-                "CONFLUENCE  "
-                        + directionText,
-                20f,
-                baseY + 27f,
-                signalPaint
-        );
-
-        detailPaint.setColor(
-                Color.rgb(
-                        165,
-                        178,
-                        195
-                )
-        );
-
-        detailPaint.setTextSize(15f);
-
-        canvas.drawText(
-                "STRENGTH  "
-                        + strength
-                        + "/6",
-                190f,
-                baseY + 27f,
+                "STRENGTH  " + strength + "/6",
+                xLeft + dp(155f),
+                summaryY,
                 detailPaint
         );
     }
 
     private void drawWaiting(
             Canvas canvas,
-            float width,
-            float height
+            float left,
+            float top,
+            float right,
+            float bottom
     ) {
-
-        detailPaint.setColor(
-                Color.rgb(
-                        145,
-                        158,
-                        175
-                )
-        );
-
-        detailPaint.setTextSize(18f);
-
-        canvas.drawText(
-                "WAITING FOR MTF DATA",
-                20f,
-                height / 2f,
-                detailPaint
-        );
+        detailPaint.setColor(mutedColor);
+        detailPaint.setTextSize(sp(13f));
+        float centerY = (top + bottom) / 2f + dp(4f);
+        canvas.drawText("WAITING FOR MTF DATA", left + dp(14f), centerY, detailPaint);
     }
 
-    private MultiTimeframeEngine.TimeframeResult
-    findResult(
-            String timeframe
-    ) {
-
-        for (
-                MultiTimeframeEngine.TimeframeResult
-                        result : results
-        ) {
-
+    private MultiTimeframeEngine.TimeframeResult findResult(String timeframe) {
+        for (MultiTimeframeEngine.TimeframeResult result : results) {
             if (result == null) {
                 continue;
             }
-
-            if (timeframe.equalsIgnoreCase(
-                    result.getTimeframe()
-            )) {
-
+            if (timeframe.equalsIgnoreCase(result.getTimeframe())) {
                 return result;
             }
         }
-
         return null;
+    }
+
+    private int dp(float value) {
+        return Math.round(value * getContext().getResources().getDisplayMetrics().density);
+    }
+
+    private float sp(float value) {
+        return value * getContext().getResources().getDisplayMetrics().scaledDensity;
     }
 }
