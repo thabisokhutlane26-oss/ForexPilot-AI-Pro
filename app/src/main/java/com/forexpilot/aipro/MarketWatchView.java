@@ -15,7 +15,9 @@ import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -41,10 +43,11 @@ public class MarketWatchView extends ScrollView {
     };
 
     private static final long REQUEST_TIMEOUT =
-            25L * 1000L;
+            25_000L;
 
-    private static final long NEXT_MARKET_DELAY =
-            1400L;
+    // Space API requests to protect the available request allowance.
+    private static final long REQUEST_SPACING =
+            8_000L;
 
     private final Activity activity;
     private final MarketDataProvider provider;
@@ -102,13 +105,18 @@ public class MarketWatchView extends ScrollView {
     private boolean scanning = false;
 
     private static class MarketRow {
+
         LinearLayout card;
+
         TextView symbol;
         TextView price;
         TextView change;
+        TextView quoteTime;
+
         TextView direction;
         TextView structure;
         TextView event;
+
         TextView pattern;
         TextView patternStatus;
     }
@@ -124,8 +132,7 @@ public class MarketWatchView extends ScrollView {
         this.provider = provider;
         this.listener = listener;
 
-        this.dataManager =
-                new MarketDataManager(provider);
+        dataManager = new MarketDataManager(provider);
 
         setFillViewport(true);
         setBackgroundColor(backgroundColor);
@@ -133,13 +140,19 @@ public class MarketWatchView extends ScrollView {
         content = new LinearLayout(activity);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(
-                dp(12), dp(12), dp(12), dp(20)
+                dp(12),
+                dp(12),
+                dp(12),
+                dp(20)
         );
 
-        addView(content, new ScrollView.LayoutParams(
-                LayoutParams.MATCH_PARENT,
-                LayoutParams.WRAP_CONTENT
-        ));
+        addView(
+                content,
+                new ScrollView.LayoutParams(
+                        LayoutParams.MATCH_PARENT,
+                        LayoutParams.WRAP_CONTENT
+                )
+        );
 
         marketRows = new LinearLayout(activity);
         marketRows.setOrientation(LinearLayout.VERTICAL);
@@ -160,7 +173,7 @@ public class MarketWatchView extends ScrollView {
         content.addView(title);
 
         TextView subtitle = text(
-                "LIVE PRICE ACTION • MARKET STRUCTURE",
+                "LIVE QUOTES • MARKET STRUCTURE",
                 10,
                 blue,
                 true
@@ -195,16 +208,13 @@ public class MarketWatchView extends ScrollView {
         timeframeSpinner.setAdapter(adapter);
         timeframeSpinner.setSelection(1);
 
-        LinearLayout.LayoutParams spinnerParams =
+        controls.addView(
+                timeframeSpinner,
                 new LinearLayout.LayoutParams(
                         0,
                         dp(46),
                         1
-                );
-
-        controls.addView(
-                timeframeSpinner,
-                spinnerParams
+                )
         );
 
         refreshButton = new Button(activity);
@@ -213,7 +223,6 @@ public class MarketWatchView extends ScrollView {
         refreshButton.setTextColor(Color.WHITE);
         refreshButton.setTextSize(11);
         refreshButton.setAllCaps(false);
-
         refreshButton.setBackground(
                 rounded(blue, 10)
         );
@@ -243,7 +252,8 @@ public class MarketWatchView extends ScrollView {
         addViewWithTopMargin(content, scanStatus, 8);
 
         TextView note = text(
-                "Patterns are evaluated only on 15M and 1H.",
+                "Daily change uses the previous close. "
+                        + "Patterns are evaluated only on 15M and 1H.",
                 10,
                 muted,
                 false
@@ -264,6 +274,7 @@ public class MarketWatchView extends ScrollView {
                     int position,
                     long id
             ) {
+
                 if (position < 0
                         || position >= TIMEFRAMES.length) {
                     return;
@@ -299,8 +310,7 @@ public class MarketWatchView extends ScrollView {
 
         for (String symbol : MARKETS) {
 
-            MarketRow row =
-                    createMarketRow(symbol);
+            MarketRow row = createMarketRow(symbol);
 
             rows.put(symbol, row);
             marketRows.addView(row.card);
@@ -317,7 +327,10 @@ public class MarketWatchView extends ScrollView {
         );
 
         row.card.setPadding(
-                dp(13), dp(12), dp(13), dp(12)
+                dp(13),
+                dp(12),
+                dp(13),
+                dp(12)
         );
 
         row.card.setBackground(
@@ -350,7 +363,10 @@ public class MarketWatchView extends ScrollView {
         );
 
         row.symbol = text(
-                symbol, 15, white, true
+                symbol,
+                15,
+                white,
+                true
         );
 
         top.addView(
@@ -363,7 +379,10 @@ public class MarketWatchView extends ScrollView {
         );
 
         row.price = text(
-                "--", 15, white, true
+                "--",
+                15,
+                white,
+                true
         );
 
         top.addView(row.price);
@@ -381,7 +400,10 @@ public class MarketWatchView extends ScrollView {
         );
 
         row.change = text(
-                "CHANGE --", 11, muted, true
+                "DAILY: --",
+                11,
+                muted,
+                true
         );
 
         second.addView(
@@ -394,12 +416,28 @@ public class MarketWatchView extends ScrollView {
         );
 
         row.direction = text(
-                "WAIT", 10, gold, true
+                "WAIT",
+                10,
+                gold,
+                true
         );
 
         second.addView(row.direction);
 
         addViewWithTopMargin(row.card, second, 7);
+
+        row.quoteTime = text(
+                "QUOTE: NOT UPDATED",
+                9,
+                muted,
+                false
+        );
+
+        addViewWithTopMargin(
+                row.card,
+                row.quoteTime,
+                5
+        );
 
         row.structure = text(
                 "STRUCTURE: WAITING FOR DATA",
@@ -409,7 +447,9 @@ public class MarketWatchView extends ScrollView {
         );
 
         addViewWithTopMargin(
-                row.card, row.structure, 8
+                row.card,
+                row.structure,
+                8
         );
 
         row.event = text(
@@ -420,7 +460,9 @@ public class MarketWatchView extends ScrollView {
         );
 
         addViewWithTopMargin(
-                row.card, row.event, 5
+                row.card,
+                row.event,
+                5
         );
 
         row.pattern = text(
@@ -431,7 +473,9 @@ public class MarketWatchView extends ScrollView {
         );
 
         addViewWithTopMargin(
-                row.card, row.pattern, 8
+                row.card,
+                row.pattern,
+                8
         );
 
         row.patternStatus = text(
@@ -442,7 +486,9 @@ public class MarketWatchView extends ScrollView {
         );
 
         addViewWithTopMargin(
-                row.card, row.patternStatus, 4
+                row.card,
+                row.patternStatus,
+                4
         );
 
         row.card.setOnClickListener(v -> {
@@ -464,20 +510,15 @@ public class MarketWatchView extends ScrollView {
                     red
             );
 
-            showAllErrors(
-                    "Market data provider unavailable"
-            );
-
+            showAllErrors("Provider unavailable");
             return;
         }
 
         scanGeneration++;
 
-        final int currentGeneration =
-                scanGeneration;
+        final int generation = scanGeneration;
 
         handler.removeCallbacksAndMessages(null);
-
         requestQueue.clear();
 
         for (String symbol : MARKETS) {
@@ -491,7 +532,13 @@ public class MarketWatchView extends ScrollView {
                 row.price.setText("--");
                 row.price.setTextColor(white);
 
-                row.change.setText("CHANGE: LOADING");
+                row.change.setText("DAILY: LOADING");
+                row.change.setTextColor(muted);
+
+                row.quoteTime.setText(
+                        "QUOTE: REQUESTING"
+                );
+
                 row.direction.setText("LOADING");
 
                 row.structure.setText(
@@ -519,20 +566,17 @@ public class MarketWatchView extends ScrollView {
         }
 
         setScanStatus(
-                "FETCHING " + selectedTimeframe
-                        + " MARKET DATA...",
+                "FETCHING LIVE QUOTES AND "
+                        + selectedTimeframe + " CANDLES...",
                 blue
         );
 
-        requestNextMarket(currentGeneration);
+        requestNextMarket(generation);
     }
 
-    private void requestNextMarket(
-            final int generation
-    ) {
+    private void requestNextMarket(int generation) {
 
-        if (generation != scanGeneration
-                || !scanning) {
+        if (generation != scanGeneration || !scanning) {
             return;
         }
 
@@ -546,8 +590,7 @@ public class MarketWatchView extends ScrollView {
             }
 
             setScanStatus(
-                    "MARKET SCAN COMPLETE • "
-                            + selectedTimeframe,
+                    "SCAN COMPLETE • " + selectedTimeframe,
                     green
             );
 
@@ -557,28 +600,65 @@ public class MarketWatchView extends ScrollView {
         final String symbol =
                 requestQueue.get(requestIndex++);
 
-        final AtomicBoolean requestFinished =
+        final AtomicBoolean quoteFinished =
                 new AtomicBoolean(false);
 
-        /*
-         * This timeout prevents one missing provider
-         * callback from stopping the whole market scan.
-         */
-        final Runnable timeoutRunnable = () -> {
+        final AtomicBoolean candlesFinished =
+                new AtomicBoolean(false);
 
-            if (generation != scanGeneration
-                    || !scanning
-                    || !requestFinished.compareAndSet(
-                    false, true)) {
+        final AtomicBoolean marketFinished =
+                new AtomicBoolean(false);
+
+        final Runnable finishMarket = () -> {
+
+            if (generation != scanGeneration || !scanning) {
                 return;
             }
 
-            showMarketError(
-                    symbol,
-                    "Market request timed out"
-            );
+            if (quoteFinished.get()
+                    && candlesFinished.get()
+                    && marketFinished.compareAndSet(
+                    false, true)) {
 
-            scheduleNextMarket(generation);
+                handler.removeCallbacksAndMessages(null);
+
+                handler.postDelayed(
+                        () -> requestNextMarket(generation),
+                        REQUEST_SPACING
+                );
+            }
+        };
+
+        final Runnable timeoutRunnable = () -> {
+
+            if (generation != scanGeneration || !scanning) {
+                return;
+            }
+
+            if (!quoteFinished.get()) {
+
+                quoteFinished.set(true);
+
+                MarketRow row = rows.get(symbol);
+
+                if (row != null) {
+                    row.quoteTime.setText(
+                            "QUOTE: REQUEST TIMED OUT"
+                    );
+                }
+            }
+
+            if (!candlesFinished.get()) {
+
+                candlesFinished.set(true);
+
+                showAnalysisUnavailable(
+                        symbol,
+                        "Candle request timed out"
+                );
+            }
+
+            finishMarket.run();
         };
 
         handler.postDelayed(
@@ -586,6 +666,95 @@ public class MarketWatchView extends ScrollView {
                 REQUEST_TIMEOUT
         );
 
+        // Request the real quote independently of candle analysis.
+        try {
+
+            dataManager.requestQuote(
+                    symbol,
+                    new MarketQuoteProvider.QuoteCallback() {
+
+                @Override
+                public void onQuoteReceived(
+                        String receivedSymbol,
+                        double price,
+                        long timestamp
+                ) {
+
+                    onQuoteReceived(
+                            receivedSymbol,
+                            price,
+                            Double.NaN,
+                            timestamp
+                    );
+                }
+
+                @Override
+                public void onQuoteReceived(
+                        String receivedSymbol,
+                        double price,
+                        double dailyChangePercent,
+                        long timestamp
+                ) {
+
+                    if (!quoteFinished.compareAndSet(
+                            false, true)) {
+                        return;
+                    }
+
+                    handler.post(() -> {
+
+                        if (generation != scanGeneration
+                                || !scanning) {
+                            return;
+                        }
+
+                        updateLiveQuote(
+                                symbol,
+                                price,
+                                dailyChangePercent,
+                                timestamp
+                        );
+
+                        finishMarket.run();
+                    });
+                }
+
+                @Override
+                public void onQuoteError(
+                        String failedSymbol,
+                        String message
+                ) {
+
+                    if (!quoteFinished.compareAndSet(
+                            false, true)) {
+                        return;
+                    }
+
+                    handler.post(() -> {
+
+                        if (generation != scanGeneration
+                                || !scanning) {
+                            return;
+                        }
+
+                        showQuoteError(symbol, message);
+                        finishMarket.run();
+                    });
+                }
+            });
+
+        } catch (Exception error) {
+
+            if (quoteFinished.compareAndSet(false, true)) {
+
+                showQuoteError(
+                        symbol,
+                        error.getMessage()
+                );
+            }
+        }
+
+        // Candle analysis remains separate from the live quote.
         try {
 
             dataManager.requestCandles(
@@ -598,14 +767,10 @@ public class MarketWatchView extends ScrollView {
                         List<Candle> candles
                 ) {
 
-                    if (!requestFinished.compareAndSet(
+                    if (!candlesFinished.compareAndSet(
                             false, true)) {
                         return;
                     }
-
-                    handler.removeCallbacks(
-                            timeoutRunnable
-                    );
 
                     handler.post(() -> {
 
@@ -615,30 +780,22 @@ public class MarketWatchView extends ScrollView {
                         }
 
                         analyzeMarket(symbol, candles);
-
-                        scheduleNextMarket(generation);
+                        finishMarket.run();
                     });
                 }
 
                 @Override
-                public void onPriceReceived(
-                        double price
-                ) {
-                    // Candle data is used for structure
-                    // and percentage-change calculations.
+                public void onPriceReceived(double price) {
+                    // The candle close is not displayed as a live quote.
                 }
 
                 @Override
                 public void onError(String message) {
 
-                    if (!requestFinished.compareAndSet(
+                    if (!candlesFinished.compareAndSet(
                             false, true)) {
                         return;
                     }
-
-                    handler.removeCallbacks(
-                            timeoutRunnable
-                    );
 
                     handler.post(() -> {
 
@@ -647,46 +804,170 @@ public class MarketWatchView extends ScrollView {
                             return;
                         }
 
-                        showMarketError(symbol, message);
+                        showAnalysisUnavailable(
+                                symbol,
+                                message
+                        );
 
-                        scheduleNextMarket(generation);
+                        finishMarket.run();
                     });
                 }
             });
 
         } catch (Exception error) {
 
-            if (!requestFinished.compareAndSet(
-                    false, true)) {
-                return;
+            if (candlesFinished.compareAndSet(false, true)) {
+
+                showAnalysisUnavailable(
+                        symbol,
+                        error.getMessage()
+                );
             }
-
-            handler.removeCallbacks(timeoutRunnable);
-
-            if (generation != scanGeneration
-                    || !scanning) {
-                return;
-            }
-
-            showMarketError(
-                    symbol,
-                    error.getMessage()
-            );
-
-            scheduleNextMarket(generation);
         }
+
+        // Handle synchronous errors as well as asynchronous callbacks.
+        finishMarket.run();
     }
 
-    private void scheduleNextMarket(int generation) {
+    private void updateLiveQuote(
+            String symbol,
+            double price,
+            double dailyChangePercent,
+            long timestamp
+    ) {
 
-        if (generation != scanGeneration
-                || !scanning) {
+        MarketRow row = rows.get(symbol);
+
+        if (row == null) return;
+
+        if (!MarketPriceFormatter.isValid(price)) {
+            showQuoteError(symbol, "Invalid live price");
             return;
         }
 
-        handler.postDelayed(
-                () -> requestNextMarket(generation),
-                NEXT_MARKET_DELAY
+        row.price.setText(
+                MarketPriceFormatter.format(symbol, price)
+        );
+
+        row.price.setTextColor(white);
+
+        if (MarketPriceFormatter.isValidChange(
+                dailyChangePercent)) {
+
+            row.change.setText(
+                    "DAILY: "
+                            + MarketPriceFormatter.formatChange(
+                                    dailyChangePercent
+                            )
+            );
+
+            row.change.setTextColor(
+                    dailyChangePercent > 0
+                            ? green
+                            : dailyChangePercent < 0
+                            ? red
+                            : muted
+            );
+
+        } else {
+
+            row.change.setText("DAILY: --");
+            row.change.setTextColor(muted);
+        }
+
+        row.quoteTime.setText(
+                "QUOTE: " + formatQuoteTime(timestamp)
+        );
+    }
+
+    private void showQuoteError(
+            String symbol,
+            String message
+    ) {
+
+        MarketRow row = rows.get(symbol);
+
+        if (row == null) return;
+
+        String reason = message == null
+                ? "QUOTE UNAVAILABLE"
+                : message.trim();
+
+        if (reason.isEmpty()) {
+            reason = "QUOTE UNAVAILABLE";
+        }
+
+        if (reason.length() > 48) {
+            reason = reason.substring(0, 45) + "...";
+        }
+
+        row.price.setText("--");
+        row.price.setTextColor(red);
+
+        row.change.setText("DAILY: UNAVAILABLE");
+        row.change.setTextColor(muted);
+
+        row.quoteTime.setText(
+                "QUOTE ERROR: " + reason
+        );
+    }
+
+    private String formatQuoteTime(long timestamp) {
+
+        if (timestamp <= 0) {
+            return "TIME UNAVAILABLE";
+        }
+
+        long now = System.currentTimeMillis();
+
+        if (timestamp > now + 60_000L) {
+            return "TIME UNVERIFIED";
+        }
+
+        SimpleDateFormat format =
+                new SimpleDateFormat(
+                        "HH:mm:ss",
+                        Locale.getDefault()
+                );
+
+        return format.format(new Date(timestamp));
+    }
+
+    private void showAnalysisUnavailable(
+            String symbol,
+            String message
+    ) {
+
+        MarketRow row = rows.get(symbol);
+
+        if (row == null) return;
+
+        String reason = message == null
+                ? "ANALYSIS UNAVAILABLE"
+                : message.trim();
+
+        if (reason.isEmpty()) {
+            reason = "ANALYSIS UNAVAILABLE";
+        }
+
+        if (reason.length() > 55) {
+            reason = reason.substring(0, 52) + "...";
+        }
+
+        row.structure.setText(
+                "STRUCTURE: UNAVAILABLE"
+        );
+
+        row.event.setText(
+                "DATA ERROR: " + reason
+        );
+
+        row.pattern.setText(
+                "PATTERN: NOT ANALYZED"
+        );
+
+        row.patternStatus.setText(
+                "STATUS: WAITING FOR CANDLES"
         );
     }
 
@@ -697,13 +978,11 @@ public class MarketWatchView extends ScrollView {
 
         MarketRow row = rows.get(symbol);
 
-        if (row == null) {
-            return;
-        }
+        if (row == null) return;
 
         if (candles == null || candles.size() < 10) {
 
-            showMarketError(
+            showAnalysisUnavailable(
                     symbol,
                     "Insufficient candle data"
             );
@@ -720,28 +999,14 @@ public class MarketWatchView extends ScrollView {
                     );
 
             if (result == null) {
-                showMarketError(
+
+                showAnalysisUnavailable(
                         symbol,
-                        "Analysis unavailable"
+                        "Market structure unavailable"
                 );
+
                 return;
             }
-
-            row.price.setText(
-                    formatPrice(result.price)
-            );
-
-            row.change.setText(
-                    "CHANGE: " + result.getChangeLabel()
-            );
-
-            row.change.setTextColor(
-                    result.changePercent > 0
-                            ? green
-                            : result.changePercent < 0
-                            ? red
-                            : muted
-            );
 
             row.direction.setText(
                     safeText(result.direction, "WAIT")
@@ -780,7 +1045,10 @@ public class MarketWatchView extends ScrollView {
                         "STATUS: SELECT 15M OR 1H"
                 );
 
-            } else if (candles.size() < 40) {
+                return;
+            }
+
+            if (candles.size() < 40) {
 
                 row.pattern.setText(
                         "PATTERN: NOT ENOUGH CANDLES"
@@ -789,24 +1057,24 @@ public class MarketWatchView extends ScrollView {
                 row.pattern.setTextColor(gold);
 
                 row.patternStatus.setText(
-                        "STATUS: NEEDS MORE MARKET DATA"
+                        "STATUS: NEEDS 40 CANDLES"
                 );
 
-            } else {
-
-                PriceActionPatternEngine.Result patternResult =
-                        PriceActionPatternEngine.analyze(
-                                symbol,
-                                selectedTimeframe,
-                                candles
-                        );
-
-                showPattern(row, patternResult);
+                return;
             }
+
+            PriceActionPatternEngine.Result patternResult =
+                    PriceActionPatternEngine.analyze(
+                            symbol,
+                            selectedTimeframe,
+                            candles
+                    );
+
+            showPattern(row, patternResult);
 
         } catch (Exception error) {
 
-            showMarketError(
+            showAnalysisUnavailable(
                     symbol,
                     error.getMessage()
             );
@@ -825,7 +1093,7 @@ public class MarketWatchView extends ScrollView {
             );
 
             row.patternStatus.setText(
-                    "STATUS: WAIT"
+                    "STATUS: WAITING"
             );
 
             return;
@@ -833,7 +1101,10 @@ public class MarketWatchView extends ScrollView {
 
         row.pattern.setText(
                 "PATTERN: "
-                        + safeText(result.pattern, "NONE")
+                        + safeText(
+                                result.pattern,
+                                "NO CLEAR PATTERN"
+                        )
         );
 
         row.pattern.setTextColor(
@@ -844,69 +1115,18 @@ public class MarketWatchView extends ScrollView {
                 "STATUS: "
                         + safeText(
                                 result.getStatusLabel(),
-                                "WAIT"
+                                "NOT DETECTED"
                         )
                         + "  •  CONFIDENCE: "
-                        + safeText(
-                                result.getConfidenceLabel(),
-                                "--"
-                        )
-        );
-    }
-
-    private void showMarketError(
-            String symbol,
-            String message
-    ) {
-
-        MarketRow row = rows.get(symbol);
-
-        if (row == null) {
-            return;
-        }
-
-        String reason = message == null
-                ? "No data returned"
-                : message.trim();
-
-        if (reason.isEmpty()) {
-            reason = "No data returned";
-        }
-
-        if (reason.length() > 65) {
-            reason = reason.substring(0, 62) + "...";
-        }
-
-        row.price.setText("--");
-        row.price.setTextColor(red);
-
-        row.change.setText("CHANGE: UNAVAILABLE");
-        row.change.setTextColor(muted);
-
-        row.direction.setText("NO DATA");
-        row.direction.setTextColor(red);
-
-        row.structure.setText(
-                "STRUCTURE: UNAVAILABLE"
-        );
-
-        row.event.setText(
-                "DATA ERROR: " + reason
-        );
-
-        row.pattern.setText(
-                "PATTERN: NOT ANALYZED"
-        );
-
-        row.patternStatus.setText(
-                "STATUS: WAITING FOR DATA"
+                        + result.getConfidenceLabel()
         );
     }
 
     private void showAllErrors(String message) {
 
         for (String symbol : MARKETS) {
-            showMarketError(symbol, message);
+            showAnalysisUnavailable(symbol, message);
+            showQuoteError(symbol, message);
         }
     }
 
@@ -1028,20 +1248,6 @@ public class MarketWatchView extends ScrollView {
         }
 
         return value.trim().toUpperCase(Locale.US);
-    }
-
-    private String formatPrice(double price) {
-
-        if (Double.isNaN(price)
-                || Double.isInfinite(price)) {
-            return "--";
-        }
-
-        return String.format(
-                Locale.US,
-                "%.5f",
-                price
-        );
     }
 
     private int dp(float value) {
