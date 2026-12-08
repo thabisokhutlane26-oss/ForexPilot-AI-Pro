@@ -248,164 +248,186 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void buildDashboard() {
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(BACKGROUND);
+    
+private void buildDashboard() {
+    LinearLayout root = new LinearLayout(this);
+    root.setOrientation(LinearLayout.VERTICAL);
+    root.setBackgroundColor(BACKGROUND);
 
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.VERTICAL);
-        header.setPadding(dp(18), dp(12), dp(18), dp(12));
+    // PREMIUM HEADER
+    LinearLayout header = new LinearLayout(this);
+    header.setOrientation(LinearLayout.VERTICAL);
+    header.setPadding(dp(17), dp(13), dp(17), dp(13));
 
-        GradientDrawable premiumHeader = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{PremiumDesign.SURFACE, PremiumDesign.CARD});
-        premiumHeader.setCornerRadii(new float[]{
-                dp(0), dp(0), dp(0), dp(0),
-                dp(18), dp(18), dp(18), dp(18)
-        });
-        premiumHeader.setStroke(dp(1), PremiumDesign.CARD_BORDER);
-        header.setBackground(premiumHeader);
+    GradientDrawable headerBg = new GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            new int[]{
+                    PremiumDesign.SURFACE,
+                    PremiumDesign.CARD
+            });
+    headerBg.setCornerRadius(dp(17));
+    headerBg.setStroke(dp(1), PremiumDesign.CARD_BORDER);
+    header.setBackground(headerBg);
 
-        TextView brandTitle = createText(
-                "FOREXPILOT AI PRO", 23, PremiumDesign.GOLD_LIGHT, true);
-        brandTitle.setLetterSpacing(0.06f);
-        header.addView(brandTitle);
+    TextView brand = createText(
+            "FOREXPILOT AI PRO",
+            21, PremiumDesign.GOLD_LIGHT, true);
+    brand.setLetterSpacing(0.07f);
+    header.addView(brand);
 
-        TextView brandSubtitle = createText(
-                "TRADING INTELLIGENCE  •  SAST",
-                11, PremiumDesign.BLUE, true);
-        brandSubtitle.setLetterSpacing(0.12f);
-        header.addView(brandSubtitle, params(3));
+    TextView subtitle = createText(
+            "TRADING INTELLIGENCE  •  SAST",
+            10, PremiumDesign.BLUE_LIGHT, true);
+    subtitle.setLetterSpacing(0.12f);
+    header.addView(subtitle, params(3));
 
-        connectionStatus = createText(
-                "● CONNECTING TO MARKET", 11, YELLOW, true);
-        header.addView(connectionStatus, params(6));
-        root.addView(header);
+    connectionStatus = createText(
+            "● CONNECTING TO MARKET",
+            10, YELLOW, true);
+    header.addView(connectionStatus, params(6));
+    root.addView(header);
 
-        pageContainer = new FrameLayout(this);
-        root.addView(pageContainer, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+    pageContainer = new FrameLayout(this);
+    root.addView(pageContainer, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        appPages = new View[7];
-        navigationButtons = new Button[3];
+    appPages = new View[7];
+    navigationButtons = new Button[3];
 
-        LinearLayout home = createPage(PAGE_HOME);
-        LinearLayout charts = createPage(PAGE_CHARTS);
-        LinearLayout analysis = createPage(PAGE_ANALYSIS);
-        LinearLayout trade = createPage(PAGE_TRADE_PLAN);
-        LinearLayout settings = createPage(PAGE_SETTINGS);
-        LinearLayout marketWatch = createPage(PAGE_MARKET_WATCH);
-        LinearLayout signalHistory = createPage(PAGE_SIGNAL_HISTORY);
+    LinearLayout home = createPage(PAGE_HOME);
+    LinearLayout charts = createPage(PAGE_CHARTS);
+    LinearLayout settings = createPage(PAGE_SETTINGS);
+    LinearLayout analysis = createPage(PAGE_ANALYSIS);
+    LinearLayout trade = createPage(PAGE_TRADE_PLAN);
+    LinearLayout marketWatch = createPage(PAGE_MARKET_WATCH);
+    LinearLayout signalHistory = createPage(PAGE_SIGNAL_HISTORY);
 
-        // HOME PAGE
-        LinearLayout clockCard = createCard();
-        clockCard.addView(createSmallLabel(
-                "SOUTH AFRICAN MARKET CLOCK"));
+    // HOME — MARKET OVERVIEW
+    LinearLayout welcomeCard = createCard();
+    welcomeCard.setBackground(
+            PremiumDesign.highlightedCardBackground());
 
-        clockText = createText(
-                "--:--:-- SAST", 27, WHITE, true);
-        clockCard.addView(clockText, params(6));
+    welcomeCard.addView(createSmallLabel("YOUR TRADING DASHBOARD"));
 
-        dateText = createText("--", 12, MUTED, false);
-        clockCard.addView(dateText, params(3));
+    TextView welcome = createText(
+            "Market overview",
+            23, WHITE, true);
+    welcomeCard.addView(welcome, params(4));
 
-        forexStatusText = createText(
-                "● CHECKING MARKET", 14, YELLOW, true);
-        clockCard.addView(forexStatusText, params(8));
+    welcomeCard.addView(createText(
+            "Track price action and scan confirmed market setups.",
+            12, MUTED, false), params(3));
 
-        nextMarketText = createText(
-                "Checking market status...", 11, MUTED, false);
-        clockCard.addView(nextMarketText, params(4));
-        home.addView(clockCard, params(8));
+    clockText = createText(
+            "--:--:-- SAST", 22,
+            PremiumDesign.GOLD_LIGHT, true);
+    welcomeCard.addView(clockText, params(12));
 
-        LinearLayout selectorCard = createCard();
-        selectorCard.addView(createSmallLabel("CURRENCY PAIR"));
+    dateText = createText(
+            "--", 10, MUTED, false);
+    welcomeCard.addView(dateText, params(2));
 
-        marketSpinner = createSpinner(markets);
-        marketSpinner.setSelection(indexOf(markets, selectedMarket));
-        selectorCard.addView(marketSpinner, params(5));
+    forexStatusText = createText(
+            "● CHECKING MARKET", 12, YELLOW, true);
+    welcomeCard.addView(forexStatusText, params(8));
 
-        selectorCard.addView(
-                createSmallLabel("TIMEFRAME"), params(8));
+    nextMarketText = createText(
+            "Checking market status...", 11, MUTED, false);
+    welcomeCard.addView(nextMarketText, params(3));
+    home.addView(welcomeCard, params(8));
 
-        timeframeSpinner = createSpinner(timeframes);
-        timeframeSpinner.setSelection(
-                indexOf(timeframes, selectedTimeframe));
-        selectorCard.addView(timeframeSpinner, params(5));
-        home.addView(selectorCard, params(8));
+    // MARKET SELECTION
+    LinearLayout selectorCard = createCard();
+    selectorCard.addView(createSmallLabel("SELECT MARKET"));
 
-        LinearLayout priceCard = createCard();
-        priceCard.addView(createSmallLabel("SELECTED MARKET"));
+    marketSpinner = createSpinner(markets);
+    marketSpinner.setSelection(indexOf(markets, selectedMarket));
+    selectorCard.addView(marketSpinner, params(5));
 
-        marketName = createText(
-                selectedMarket, 25, WHITE, true);
-        marketName.setGravity(Gravity.CENTER);
-        priceCard.addView(marketName, params(5));
+    selectorCard.addView(
+            createSmallLabel("TIMEFRAME"), params(10));
 
-        priceText = createText(
-                "PRICE  --", 20, BLUE, true);
-        priceText.setGravity(Gravity.CENTER);
-        priceCard.addView(priceText, params(5));
-        home.addView(priceCard, params(8));
+    timeframeSpinner = createSpinner(timeframes);
+    timeframeSpinner.setSelection(
+            indexOf(timeframes, selectedTimeframe));
+    selectorCard.addView(timeframeSpinner, params(5));
 
-        LinearLayout signalCard = createCard();
-        signalCard.addView(createSmallLabel("AI SIGNAL"));
+    home.addView(selectorCard, params(8));
 
-        signalText = createText(
-                "WAIT", 38, YELLOW, true);
-        signalText.setGravity(Gravity.CENTER);
-        signalCard.addView(signalText, params(5));
+    // LIVE PRICE
+    LinearLayout priceCard = createCard();
+    priceCard.addView(createSmallLabel("SELECTED MARKET"));
 
-        TextView signalDescription = createText(
-                "BUY / SELL signals require confirmation",
-                12, MUTED, false);
-        signalDescription.setGravity(Gravity.CENTER);
-        signalCard.addView(signalDescription, params(4));
+    marketName = createText(
+            selectedMarket, 23,
+            PremiumDesign.TEXT_PRIMARY, true);
+    marketName.setGravity(Gravity.CENTER);
+    priceCard.addView(marketName, params(5));
 
-        homeTradeStyleText = createText(
-                "TRADE STYLE • WAIT", 17, YELLOW, true);
-        homeTradeStyleText.setGravity(Gravity.CENTER);
-        signalCard.addView(homeTradeStyleText, params(10));
+    priceText = createText(
+            "PRICE  --", 19,
+            PremiumDesign.BLUE_LIGHT, true);
+    priceText.setGravity(Gravity.CENTER);
+    priceCard.addView(priceText, params(5));
 
-        homeConfidenceText = createText(
-                "RULE-BASED CONFIDENCE • --",
-                13, MUTED, true);
-        homeConfidenceText.setGravity(Gravity.CENTER);
-        signalCard.addView(homeConfidenceText, params(5));
+    home.addView(priceCard, params(8));
 
-        homeReviewTimeText = createText(
-                "SUGGESTED REVIEW • --",
-                13, MUTED, true);
-        homeReviewTimeText.setGravity(Gravity.CENTER);
-        signalCard.addView(homeReviewTimeText, params(5));
+    // AI SIGNAL
+    LinearLayout signalCard = createCard();
+    signalCard.setBackground(
+            PremiumDesign.goldCardBackground());
 
-        homeStyleReasonText = createText(
-                "Waiting for confirmed timeframe agreement.",
-                12, MUTED, false);
-        homeStyleReasonText.setGravity(Gravity.CENTER);
-        signalCard.addView(homeStyleReasonText, params(5));
+    signalCard.addView(createSmallLabel("AI MARKET SIGNAL"));
 
-        home.addView(signalCard, params(8));
+    signalText = createText(
+            "WAIT", 34, YELLOW, true);
+    signalText.setGravity(Gravity.CENTER);
+    signalCard.addView(signalText, params(5));
 
-        scanButton = createButton("SCAN MARKET");
-        scanButton.setTextSize(15);
-        scanButton.setOnClickListener(
-                v -> requestCurrentSignal());
-        home.addView(scanButton, params(8));
+    TextView signalHint = createText(
+            "A signal appears when market conditions are confirmed.",
+            11, MUTED, false);
+    signalHint.setGravity(Gravity.CENTER);
+    signalCard.addView(signalHint, params(3));
 
-        LinearLayout quickCard = createCard();
-        quickCard.addView(createSmallLabel("QUICK ACCESS"));
+    homeTradeStyleText = createText(
+            "TRADE STYLE • WAIT", 14, YELLOW, true);
+    homeTradeStyleText.setGravity(Gravity.CENTER);
+    signalCard.addView(homeTradeStyleText, params(10));
 
-        Button openChart = createButton("OPEN CHARTS");
+    homeConfidenceText = createText(
+            "RULE-BASED CONFIDENCE • --",
+            12, MUTED, true);
+    homeConfidenceText.setGravity(Gravity.CENTER);
+    signalCard.addView(homeConfidenceText, params(5));
 
+    homeReviewTimeText = createText(
+            "SUGGESTED REVIEW • --",
+            12, MUTED, true);
+    homeReviewTimeText.setGravity(Gravity.CENTER);
+    signalCard.addView(homeReviewTimeText, params(5));
 
-        openChart.setOnClickListener(
-                v -> showPage(PAGE_CHARTS));
-        quickCard.addView(openChart, params(7));
+    homeStyleReasonText = createText(
+            "Waiting for confirmed timeframe agreement.",
+            11, MUTED, false);
+    homeStyleReasonText.setGravity(Gravity.CENTER);
+    signalCard.addView(homeStyleReasonText, params(5));
 
-        home.addView(quickCard, params(8));
+    home.addView(signalCard, params(8));
 
+    scanButton = createButton("SCAN MARKET");
+    scanButton.setTextSize(14);
+    scanButton.setBackground(
+            PremiumDesign.goldButtonBackground());
+    scanButton.setOnClickListener(
+            v -> requestCurrentSignal());
+    home.addView(scanButton, params(8));
+
+    Button openCharts = createButton("OPEN PRICE CHART  →");
+    openCharts.setOnClickListener(
+            v -> showPage(PAGE_CHARTS));
+    home.addView(openCharts, params(5));
+        
         // CHARTS PAGE
         LinearLayout chartCard = createCard();
 
