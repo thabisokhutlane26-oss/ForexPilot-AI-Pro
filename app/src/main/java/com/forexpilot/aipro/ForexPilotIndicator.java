@@ -27,7 +27,7 @@ public class ForexPilotIndicator {
                 double ema,
                 double rsi
         ) {
-            this.signalType = signalType;
+            this.signalType = signalType == null ? SignalType.NONE : signalType;
             this.trailingStop = trailingStop;
             this.atr = atr;
             this.ema = ema;
@@ -55,9 +55,14 @@ public class ForexPilotIndicator {
         }
     }
 
+    private static final int MIN_CANDLES = 30;
     private static final int ATR_PERIOD = 10;
     private static final int EMA_PERIOD = 20;
     private static final int RSI_PERIOD = 14;
+    private static final int WARMUP_BARS = Math.max(
+            ATR_PERIOD,
+            Math.max(EMA_PERIOD, RSI_PERIOD)
+    );
 
     /*
      * This controls how far the indicator's trailing stop
@@ -73,30 +78,51 @@ public class ForexPilotIndicator {
 
     public static List<Result> calculate(List<Candle> candles) {
 
-        if (candles == null || candles.size() < 30) {
+        if (candles == null || candles.size() < MIN_CANDLES) {
             return Collections.emptyList();
         }
 
-        List<Result> results = new ArrayList<>();
+        Candle firstCandle = candles.get(0);
+        if (!isValidCandle(firstCandle)) {
+            return Collections.emptyList();
+        }
 
-        double previousTrailingStop = candles.get(0).getClose();
+        int size = candles.size();
+        double[] atrSeries = computeAtrSeries(candles, ATR_PERIOD);
+        double[] emaSeries = computeEmaSeries(candles, EMA_PERIOD);
+        double[] rsiSeries = computeRsiSeries(candles, RSI_PERIOD);
+
+        List<Result> results = new ArrayList<>(size);
+
+        double previousTrailingStop = firstCandle.getClose();
         int previousTrend = 0;
 
-        for (int i = 0; i < candles.size(); i++) {
+        for (int i = 0; i < size; i++) {
 
             Candle candle = candles.get(i);
+            if (!isValidCandle(candle)) {
+                results.add(
+                        new Result(
+                                SignalType.NONE,
+                                previousTrailingStop,
+                                atrSeries[i],
+                                emaSeries[i],
+                                rsiSeries[i]
+                        )
+                );
+                continue;
+            }
 
             double close = candle.getClose();
+            double atr = atrSeries[i];
+            double ema = emaSeries[i];
+            double rsi = rsiSeries[i];
 
-            double atr = calculateAtr(candles, i, ATR_PERIOD);
-            double ema = calculateEma(candles, i, EMA_PERIOD);
-            double rsi = calculateRsi(candles, i, RSI_PERIOD);
+            if (!isFinite(previousTrailingStop) || previousTrailingStop <= 0.0) {
+                previousTrailingStop = close;
+            }
 
-            if (i < Math.max(
-                    ATR_PERIOD,
-                    Math.max(EMA_PERIOD, RSI_PERIOD)
-            )) {
-
+            if (i < WARMUP_BARS) {
                 results.add(
                         new Result(
                                 SignalType.NONE,
@@ -106,32 +132,31 @@ public class ForexPilotIndicator {
                                 rsi
                         )
                 );
-
                 previousTrailingStop = close;
                 continue;
             }
 
-            double distance = atr * TRAILING_MULTIPLIER;
+            double safeAtr = isFinite(atr) && atr > 0.0 ? atr : 0.0;
+            double distance = safeAtr * TRAILING_MULTIPLIER;
 
             double trailingStop;
-
             if (close > previousTrailingStop) {
-
                 trailingStop = Math.max(
                         previousTrailingStop,
                         close - distance
                 );
-
             } else {
-
                 trailingStop = Math.min(
                         previousTrailingStop,
                         close + distance
                 );
             }
 
-            int currentTrend;
+            if (!isFinite(trailingStop) || trailingStop <= 0.0) {
+                trailingStop = close;
+            }
 
+            int currentTrend;
             if (close > trailingStop) {
                 currentTrend = 1;
             } else if (close < trailingStop) {
@@ -153,7 +178,8 @@ public class ForexPilotIndicator {
                  * BUY confirmation:
                  * price above EMA and RSI showing bullish momentum.
                  */
-                if (close > ema && rsi >= 50.0) {
+                if (isFinite(ema) && isFinite(rsi)
+                        && close > ema && rsi >= 50.0) {
                     signalType = SignalType.BUY;
                 }
 
@@ -163,7 +189,8 @@ public class ForexPilotIndicator {
                  * SELL confirmation:
                  * price below EMA and RSI showing bearish momentum.
                  */
-                if (close < ema && rsi <= 50.0) {
+                if (isFinite(ema) && isFinite(rsi)
+                        && close < ema && rsi <= 50.0) {
                     signalType = SignalType.SELL;
                 }
             }
@@ -185,129 +212,205 @@ public class ForexPilotIndicator {
         return results;
     }
 
-    private static double calculateAtr(
-            List<Candle> candles,
-            int index,
-            int period
-    ) {
-
-        if (index <= 0) {
-            return 0.0;
+    private static double[] computeAtrSeries(List<Candle> candles, int period) {
+        int size = candles.size();
+        double[] series = new double[size];
+        if (size == 0) {
+            return series;
         }
 
-        int start = Math.max(1, index - period + 1);
+        series[0] = 0.0;
+        if (period <= 0) {
+            return series;
+        }
 
-        double total = 0.0;
-        int count = 0;
-
-        for (int i = start; i <= index; i++) {
-
+        double[] tr = new double[size];
+        for (int i = 1; i < size; i++) {
             Candle current = candles.get(i);
             Candle previous = candles.get(i - 1);
+            if (!isValidCandle(current) || !isValidCandle(previous)) {
+                tr[i] = Double.NaN;
+                continue;
+            }
 
             double high = current.getHigh();
             double low = current.getLow();
-            double previousClose = previous.getClose();
+            double prevClose = previous.getClose();
 
             double trueRange = Math.max(
                     high - low,
                     Math.max(
-                            Math.abs(high - previousClose),
-                            Math.abs(low - previousClose)
+                            Math.abs(high - prevClose),
+                            Math.abs(low - prevClose)
                     )
             );
-
-            total += trueRange;
-            count++;
+            tr[i] = isFinite(trueRange) ? Math.max(0.0, trueRange) : Double.NaN;
         }
 
-        if (count == 0) {
-            return 0.0;
+        double rollingSum = 0.0;
+        int validCount = 0;
+
+        for (int i = 1; i < size; i++) {
+            if (isFinite(tr[i])) {
+                rollingSum += tr[i];
+                validCount++;
+            }
+
+            int outgoingIndex = i - period;
+            if (outgoingIndex >= 1 && isFinite(tr[outgoingIndex])) {
+                rollingSum -= tr[outgoingIndex];
+                validCount--;
+            }
+
+            series[i] = validCount > 0 && isFinite(rollingSum)
+                    ? Math.max(0.0, rollingSum / validCount)
+                    : 0.0;
         }
 
-        return total / count;
+        return series;
     }
 
-    private static double calculateEma(
-            List<Candle> candles,
-            int index,
-            int period
-    ) {
-
-        if (index < 0) {
-            return 0.0;
+    private static double[] computeEmaSeries(List<Candle> candles, int period) {
+        int size = candles.size();
+        double[] series = new double[size];
+        if (size == 0) {
+            return series;
         }
 
-        int start = Math.max(0, index - period + 1);
-
-        double ema = candles.get(start).getClose();
-
-        double multiplier =
-                2.0 / (period + 1.0);
-
-        for (int i = start + 1; i <= index; i++) {
-
-            double close = candles.get(i).getClose();
-
-            ema =
-                    (close - ema) * multiplier
-                            + ema;
+        if (period <= 0) {
+            for (int i = 0; i < size; i++) {
+                Candle c = candles.get(i);
+                series[i] = isValidCandle(c) ? c.getClose() : 0.0;
+            }
+            return series;
         }
 
-        return ema;
-    }
+        double multiplier = 2.0 / (period + 1.0);
+        double currentEma = Double.NaN;
 
-    private static double calculateRsi(
-            List<Candle> candles,
-            int index,
-            int period
-    ) {
+        for (int i = 0; i < size; i++) {
+            Candle c = candles.get(i);
+            if (!isValidCandle(c)) {
+                series[i] = isFinite(currentEma) ? currentEma : 0.0;
+                continue;
+            }
 
-        if (index <= 0) {
-            return 50.0;
-        }
-
-        int start = Math.max(1, index - period + 1);
-
-        double gains = 0.0;
-        double losses = 0.0;
-
-        for (int i = start; i <= index; i++) {
-
-            double change =
-                    candles.get(i).getClose()
-                            - candles.get(i - 1).getClose();
-
-            if (change > 0) {
-                gains += change;
+            double close = c.getClose();
+            if (!isFinite(currentEma)) {
+                currentEma = close;
             } else {
-                losses -= change;
+                double next = (close - currentEma) * multiplier + currentEma;
+                if (isFinite(next)) {
+                    currentEma = next;
+                }
+            }
+            series[i] = currentEma;
+        }
+
+        return series;
+    }
+
+    private static double[] computeRsiSeries(List<Candle> candles, int period) {
+        int size = candles.size();
+        double[] series = new double[size];
+        if (size == 0) {
+            return series;
+        }
+
+        series[0] = 50.0;
+        if (period <= 0) {
+            for (int i = 1; i < size; i++) {
+                series[i] = 50.0;
+            }
+            return series;
+        }
+
+        double[] gains = new double[size];
+        double[] losses = new double[size];
+
+        for (int i = 1; i < size; i++) {
+            Candle current = candles.get(i);
+            Candle previous = candles.get(i - 1);
+            if (!isValidCandle(current) || !isValidCandle(previous)) {
+                gains[i] = Double.NaN;
+                losses[i] = Double.NaN;
+                continue;
+            }
+
+            double change = current.getClose() - previous.getClose();
+            if (!isFinite(change)) {
+                gains[i] = Double.NaN;
+                losses[i] = Double.NaN;
+            } else if (change > 0.0) {
+                gains[i] = change;
+                losses[i] = 0.0;
+            } else if (change < 0.0) {
+                gains[i] = 0.0;
+                losses[i] = -change;
+            } else {
+                gains[i] = 0.0;
+                losses[i] = 0.0;
             }
         }
 
-        int count = index - start + 1;
+        double sumGain = 0.0;
+        double sumLoss = 0.0;
+        int validCount = 0;
 
-        if (count <= 0) {
-            return 50.0;
-        }
-
-        double averageGain = gains / count;
-        double averageLoss = losses / count;
-
-        if (averageLoss == 0.0) {
-
-            if (averageGain == 0.0) {
-                return 50.0;
+        for (int i = 1; i < size; i++) {
+            if (isFinite(gains[i]) && isFinite(losses[i])) {
+                sumGain += gains[i];
+                sumLoss += losses[i];
+                validCount++;
             }
 
-            return 100.0;
+            int outgoingIndex = i - period;
+            if (outgoingIndex >= 1
+                    && isFinite(gains[outgoingIndex])
+                    && isFinite(losses[outgoingIndex])) {
+                sumGain -= gains[outgoingIndex];
+                sumLoss -= losses[outgoingIndex];
+                validCount--;
+            }
+
+            if (validCount <= 0 || !isFinite(sumGain) || !isFinite(sumLoss)) {
+                series[i] = 50.0;
+                continue;
+            }
+
+            double avgGain = sumGain / validCount;
+            double avgLoss = sumLoss / validCount;
+
+            if (avgLoss <= 0.0) {
+                series[i] = avgGain <= 0.0 ? 50.0 : 100.0;
+            } else {
+                double rs = avgGain / avgLoss;
+                double rsi = 100.0 - (100.0 / (1.0 + rs));
+                series[i] = isFinite(rsi)
+                        ? Math.max(0.0, Math.min(100.0, rsi))
+                        : 50.0;
+            }
         }
 
-        double relativeStrength =
-                averageGain / averageLoss;
+        return series;
+    }
 
-        return 100.0
-                - (100.0
-                / (1.0 + relativeStrength));
+    private static boolean isValidCandle(Candle candle) {
+        if (candle == null) {
+            return false;
+        }
+        double open = candle.getOpen();
+        double high = candle.getHigh();
+        double low = candle.getLow();
+        double close = candle.getClose();
+        return isFinite(open) && open > 0.0
+                && isFinite(high) && high > 0.0
+                && isFinite(low) && low > 0.0
+                && isFinite(close) && close > 0.0
+                && high >= low;
+    }
+
+    private static boolean isFinite(double value) {
+        return !Double.isNaN(value) && !Double.isInfinite(value);
     }
 }
