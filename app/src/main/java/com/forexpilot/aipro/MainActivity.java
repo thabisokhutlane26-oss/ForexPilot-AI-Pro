@@ -201,29 +201,29 @@ public class MainActivity extends Activity {
     }
 
     private void applyThemeColors() {
-        GREEN = Color.rgb(20, 205, 125);
-        RED = Color.rgb(245, 75, 90);
-        YELLOW = Color.rgb(235, 185, 65);
-        BLUE = Color.rgb(45, 135, 245);
+    GREEN = PremiumDesign.BUY;
+    RED = PremiumDesign.SELL;
+    YELLOW = PremiumDesign.GOLD;
+    BLUE = PremiumDesign.BLUE;
 
-        if (lightMode) {
-            BACKGROUND = Color.rgb(239, 243, 249);
-            CARD = Color.WHITE;
-            CARD_BORDER = Color.rgb(215, 224, 235);
-            WHITE = Color.rgb(25, 35, 50);
-            MUTED = Color.rgb(100, 115, 135);
-            FIELD_BACKGROUND = Color.rgb(246, 248, 252);
-            BUTTON_BACKGROUND = Color.rgb(35, 100, 210);
-        } else {
-            BACKGROUND = Color.rgb(7, 12, 22);
-            CARD = Color.rgb(16, 25, 40);
-            CARD_BORDER = Color.rgb(38, 55, 78);
-            WHITE = Color.rgb(245, 248, 255);
-            MUTED = Color.rgb(145, 160, 182);
-            FIELD_BACKGROUND = Color.rgb(10, 18, 31);
-            BUTTON_BACKGROUND = Color.rgb(30, 105, 205);
-        }
+    if (lightMode) {
+        BACKGROUND = Color.rgb(239, 243, 249);
+        CARD = Color.WHITE;
+        CARD_BORDER = Color.rgb(215, 224, 235);
+        WHITE = Color.rgb(25, 35, 50);
+        MUTED = Color.rgb(100, 115, 135);
+        FIELD_BACKGROUND = Color.rgb(246, 248, 252);
+        BUTTON_BACKGROUND = PremiumDesign.BLUE_DARK;
+    } else {
+        BACKGROUND = PremiumDesign.BACKGROUND;
+        CARD = PremiumDesign.CARD;
+        CARD_BORDER = PremiumDesign.CARD_BORDER;
+        WHITE = PremiumDesign.TEXT_PRIMARY;
+        MUTED = PremiumDesign.TEXT_SECONDARY;
+        FIELD_BACKGROUND = PremiumDesign.INPUT;
+        BUTTON_BACKGROUND = PremiumDesign.BLUE_DARK;
     }
+}
 
     private void toggleTheme() {
         lightMode = !lightMode;
