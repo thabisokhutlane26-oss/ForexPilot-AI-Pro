@@ -1,6 +1,8 @@
 package com.forexpilot.aipro;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 public final class SignalEngine {
 
@@ -30,9 +32,9 @@ public final class SignalEngine {
             List<Candle> candles
     ) {
         String safeSymbol = (symbol == null || symbol.trim().isEmpty())
-                ? "UNKNOWN" : symbol.trim();
+                ? "UNKNOWN" : symbol.trim().toUpperCase(Locale.US);
         String safeTimeframe = (timeframe == null || timeframe.trim().isEmpty())
-                ? "UNKNOWN" : timeframe.trim();
+                ? "UNKNOWN" : timeframe.trim().toUpperCase(Locale.US);
 
         if ("UNKNOWN".equals(safeSymbol) || "UNKNOWN".equals(safeTimeframe)) {
             return createWaitSignal(safeSymbol, safeTimeframe, Double.NaN, "INVALID MARKET");
@@ -40,35 +42,39 @@ public final class SignalEngine {
 
         double fallbackEntry = extractLatestValidClose(candles);
 
-        if (candles == null || candles.size() < MIN_CANDLES) {
+        if (candles == null || candles.isEmpty()) {
             return createWaitSignal(
                     safeSymbol, safeTimeframe, fallbackEntry, "INSUFFICIENT LIVE DATA"
             );
         }
 
-        if (!hasValidOhlcValues(candles)) {
+        List<Candle> validCandles = filterValidCandles(candles);
+        double latestClose = extractLatestValidClose(validCandles);
+        double effectiveEntry = isFinitePositive(latestClose) ? latestClose : fallbackEntry;
+
+        if (validCandles.size() < MIN_CANDLES) {
             return createWaitSignal(
-                    safeSymbol, safeTimeframe, fallbackEntry, "INVALID MARKET CANDLES"
+                    safeSymbol, safeTimeframe, effectiveEntry, "INSUFFICIENT LIVE DATA"
             );
         }
 
-        double entry = candles.get(candles.size() - 1).getClose();
+        double entry = validCandles.get(validCandles.size() - 1).getClose();
 
-        double fastEma = IndicatorEngine.ema(candles, FAST_EMA);
-        double slowEma = IndicatorEngine.ema(candles, SLOW_EMA);
-        double rsi = IndicatorEngine.rsi(candles, RSI_PERIOD);
-        double atr = IndicatorEngine.atr(candles, ATR_PERIOD);
-        double momentum = IndicatorEngine.momentum(candles, MOMENTUM_PERIOD);
-        String trend = IndicatorEngine.trend(candles, FAST_EMA, SLOW_EMA);
+        double fastEma = IndicatorEngine.ema(validCandles, FAST_EMA);
+        double slowEma = IndicatorEngine.ema(validCandles, SLOW_EMA);
+        double rsi = IndicatorEngine.rsi(validCandles, RSI_PERIOD);
+        double atr = IndicatorEngine.atr(validCandles, ATR_PERIOD);
+        double momentum = IndicatorEngine.momentum(validCandles, MOMENTUM_PERIOD);
+        String trend = IndicatorEngine.trend(validCandles, FAST_EMA, SLOW_EMA);
 
         double[] macd = calculateMacd(
-                candles, MACD_FAST, MACD_SLOW, MACD_SIGNAL
+                validCandles, MACD_FAST, MACD_SLOW, MACD_SIGNAL
         );
 
         double macdLine = macd[0];
         double macdSignal = macd[1];
 
-        if (!isFinite(entry) || entry <= 0.0
+        if (!isFinitePositive(entry)
                 || !isFinite(fastEma)
                 || !isFinite(slowEma)
                 || !isFinite(rsi)
@@ -81,7 +87,7 @@ public final class SignalEngine {
                 || rsi > 100.0) {
 
             String safeTrend = (trend == null || trend.trim().isEmpty())
-                    ? "CALCULATION DATA UNAVAILABLE" : trend;
+                    ? "CALCULATION DATA UNAVAILABLE" : trend.trim();
             return createWaitSignal(safeSymbol, safeTimeframe, entry, safeTrend);
         }
 
@@ -124,6 +130,9 @@ public final class SignalEngine {
             direction = Signal.Direction.SELL;
         }
 
+        String safeTrend = (trend == null || trend.trim().isEmpty())
+                ? "NEUTRAL" : trend.trim();
+
         if (direction == Signal.Direction.WAIT) {
             return new Signal(
                     safeSymbol,
@@ -136,7 +145,7 @@ public final class SignalEngine {
                     Double.NaN,
                     rsi,
                     atr,
-                    trend,
+                    safeTrend,
                     System.currentTimeMillis()
             );
         }
@@ -145,7 +154,7 @@ public final class SignalEngine {
                 direction, entry, atr
         );
 
-        if (!isFinite(stopLoss) || stopLoss <= 0.0) {
+        if (!isFinitePositive(stopLoss)) {
             return createWaitSignal(
                     safeSymbol, safeTimeframe, entry, "INVALID STOP LOSS"
             );
@@ -178,7 +187,7 @@ public final class SignalEngine {
                 tp3,
                 rsi,
                 atr,
-                trend,
+                safeTrend,
                 System.currentTimeMillis()
         );
     }
@@ -189,37 +198,45 @@ public final class SignalEngine {
         }
         for (int i = candles.size() - 1; i >= 0; i--) {
             Candle c = candles.get(i);
-            if (c != null && isFinite(c.getClose()) && c.getClose() > 0.0) {
+            if (c != null && isFinitePositive(c.getClose())) {
                 return c.getClose();
             }
         }
         return Double.NaN;
     }
 
-    private static boolean hasValidOhlcValues(List<Candle> candles) {
+    private static List<Candle> filterValidCandles(List<Candle> candles) {
+        List<Candle> valid = new ArrayList<>(candles.size());
         for (Candle candle : candles) {
-            if (candle == null) {
-                return false;
-            }
-
-            double open = candle.getOpen();
-            double high = candle.getHigh();
-            double low = candle.getLow();
-            double close = candle.getClose();
-
-            if (!isFinite(open) || !isFinite(high)
-                    || !isFinite(low) || !isFinite(close)
-                    || open <= 0.0 || high <= 0.0
-                    || low <= 0.0 || close <= 0.0) {
-                return false;
-            }
-
-            if (high < low || high < open || high < close
-                    || low > open || low > close) {
-                return false;
+            if (isValidOhlcCandle(candle)) {
+                valid.add(candle);
             }
         }
-        return true;
+        return valid;
+    }
+
+    private static boolean isValidOhlcCandle(Candle candle) {
+        if (candle == null) {
+            return false;
+        }
+
+        double open = candle.getOpen();
+        double high = candle.getHigh();
+        double low = candle.getLow();
+        double close = candle.getClose();
+
+        if (!isFinitePositive(open)
+                || !isFinitePositive(high)
+                || !isFinitePositive(low)
+                || !isFinitePositive(close)) {
+            return false;
+        }
+
+        return high >= low
+                && high >= open
+                && high >= close
+                && low <= open
+                && low <= close;
     }
 
     private static boolean validTradeLevels(
@@ -230,14 +247,11 @@ public final class SignalEngine {
             double tp2,
             double tp3
     ) {
-        if (!isFinite(entry) || !isFinite(stopLoss)
-                || !isFinite(tp1) || !isFinite(tp2)
-                || !isFinite(tp3)) {
-            return false;
-        }
-
-        if (entry <= 0.0 || stopLoss <= 0.0
-                || tp1 <= 0.0 || tp2 <= 0.0 || tp3 <= 0.0) {
+        if (!isFinitePositive(entry)
+                || !isFinitePositive(stopLoss)
+                || !isFinitePositive(tp1)
+                || !isFinitePositive(tp2)
+                || !isFinitePositive(tp3)) {
             return false;
         }
 
@@ -276,19 +290,19 @@ public final class SignalEngine {
         double fastMult = 2.0 / (fastPeriod + 1.0);
         double slowMult = 2.0 / (slowPeriod + 1.0);
 
-        double fastEma = 0.0;
-        double slowEma = 0.0;
+        double fastSum = 0.0;
+        double slowSum = 0.0;
 
         for (int i = 0; i < slowPeriod; i++) {
             double c = candles.get(i).getClose();
-            if (i == 0) {
-                fastEma = c;
-                slowEma = c;
-            } else {
-                fastEma = (c - fastEma) * fastMult + fastEma;
-                slowEma = (c - slowEma) * slowMult + slowEma;
+            slowSum += c;
+            if (i >= slowPeriod - fastPeriod) {
+                fastSum += c;
             }
         }
+
+        double fastEma = fastSum / fastPeriod;
+        double slowEma = slowSum / slowPeriod;
 
         double[] macdSeries = new double[size - slowPeriod + 1];
         int idx = 0;
@@ -346,6 +360,10 @@ public final class SignalEngine {
                 trendLabel,
                 System.currentTimeMillis()
         );
+    }
+
+    private static boolean isFinitePositive(double value) {
+        return isFinite(value) && value > 0.0;
     }
 
     private static boolean isFinite(double value) {
