@@ -619,9 +619,7 @@ public class MarketWatchView extends ScrollView {
                     && candlesFinished.get()
                     && marketFinished.compareAndSet(
                     false, true)) {
-
-                handler.removeCallbacksAndMessages(null);
-
+           
                 handler.postDelayed(
                         () -> requestNextMarket(generation),
                         REQUEST_SPACING
@@ -1265,6 +1263,8 @@ public class MarketWatchView extends ScrollView {
 
         scanGeneration++;
         scanning = false;
+
+   handler.removeCallbacksAndMessages(null);
 
         super.onDetachedFromWindow();
     }
