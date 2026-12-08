@@ -288,20 +288,21 @@ public class ForexChartView extends View {
         drawLatestPrice(canvas);
     }
 
-    private void drawWatermark(Canvas canvas) {
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(0x99D9A441);
-        paint.setTextSize(sp(9f));
-        paint.setTypeface(android.graphics.Typeface.create(
-                "sans-serif", android.graphics.Typeface.BOLD));
-        paint.setTextAlign(Paint.Align.RIGHT);
+    
+private void drawWatermark(Canvas canvas) {
+    paint.setStyle(Paint.Style.FILL);
+    paint.setColor(0xCCD9A441);
+    paint.setTextSize(sp(10f));
+    paint.setTypeface(android.graphics.Typeface.create(
+            "sans-serif", android.graphics.Typeface.BOLD));
+    paint.setTextAlign(Paint.Align.LEFT);
 
-        // Small gold app name inside the chart's top-right corner.
-        canvas.drawText("FOREXPILOT AI PRO",
-                plot.right - dp(5f), plot.top + dp(12f), paint);
+    // FOREXPILOT AI PRO — TOP-LEFT CHART WATERMARK
+    canvas.drawText("FOREXPILOT AI PRO",
+            plot.left + dp(5f), plot.top + dp(13f), paint);
 
-        paint.setTypeface(android.graphics.Typeface.DEFAULT);
-    }
+    paint.setTypeface(android.graphics.Typeface.DEFAULT);
+}
 
     private void calculateVisibleRange() {
         float step = getStep();
