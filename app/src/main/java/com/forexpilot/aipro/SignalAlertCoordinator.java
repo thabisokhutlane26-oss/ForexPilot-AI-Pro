@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -110,17 +111,19 @@ public class SignalAlertCoordinator {
     public void setMarket(String market) {
         if (market == null || market.trim().isEmpty()) return;
 
-        String normalized = market.trim();
+        String normalized = market.trim().toUpperCase(Locale.US);
+        boolean changed = false;
 
         synchronized (this) {
-            if (!normalized.equals(currentMarket)) {
+            if (!normalized.equalsIgnoreCase(currentMarket)) {
                 currentMarket = normalized;
                 signalCache.clear();
                 scanGeneration++;
+                changed = true;
             }
         }
 
-        if (scanner != null) {
+        if (changed && scanner != null) {
             scanner.setMarket(normalized);
         }
     }
@@ -137,7 +140,9 @@ public class SignalAlertCoordinator {
         if (!enabled) return;
 
         scanGeneration++;
-        signalCache.remove(currentMarket);
+        if (!currentMarket.isEmpty()) {
+            signalCache.remove(currentMarket);
+        }
     }
 
     /**
@@ -152,35 +157,42 @@ public class SignalAlertCoordinator {
             return;
         }
 
-        // Keep a clean copy for diagnostics/state consistency only.
-        List<Signal> signals = signalCache.get(market);
+        String marketKey = normalizeMarket(market);
+        List<Signal> signals = signalCache.get(marketKey);
         if (signals == null) {
             signals = new ArrayList<>();
-            signalCache.put(market, signals);
+            signalCache.put(marketKey, signals);
         }
 
         replaceTimeframeSignal(signals, timeframe, signal);
     }
 
-    public synchronized void onScanCompleted(
+    public void onScanCompleted(
             String market, List<Signal> signals) {
 
-        if (!enabled || notificationManager == null
-                || !isCurrentMarket(market) || signals == null) {
-            return;
+        Signal notificationSignal = null;
+
+        synchronized (this) {
+            if (!enabled || notificationManager == null
+                    || !isCurrentMarket(market) || signals == null) {
+                return;
+            }
+
+            String marketKey = normalizeMarket(market);
+            List<Signal> completeBatch = buildCompleteBatch(marketKey, signals);
+
+            if (completeBatch == null) {
+                signalCache.remove(marketKey);
+                return;
+            }
+
+            signalCache.put(marketKey, new ArrayList<>(completeBatch));
+            notificationSignal = evaluateConfluence(completeBatch);
         }
 
-        List<Signal> completeBatch = buildCompleteBatch(market, signals);
-
-        if (completeBatch == null) {
-            // Incomplete or malformed scan: do not create a confluence
-            // from a mixture of current and stale timeframe results.
-            signalCache.remove(market);
-            return;
+        if (notificationSignal != null) {
+            notificationManager.notifySignal(notificationSignal);
         }
-
-        signalCache.put(market, new ArrayList<>(completeBatch));
-        evaluateConfluence(market, completeBatch);
     }
 
     public synchronized void onScanError(
@@ -192,7 +204,14 @@ public class SignalAlertCoordinator {
     private boolean isCurrentMarket(String market) {
         return market != null
                 && !market.trim().isEmpty()
-                && market.trim().equals(currentMarket);
+                && !currentMarket.isEmpty()
+                && market.trim().equalsIgnoreCase(currentMarket);
+    }
+
+    private String normalizeMarket(String market) {
+        return market == null
+                ? ""
+                : market.trim().toUpperCase(Locale.US);
     }
 
     private List<Signal> buildCompleteBatch(
@@ -238,7 +257,7 @@ public class SignalAlertCoordinator {
     private String normalizeTimeframe(String timeframe) {
         return timeframe == null
                 ? ""
-                : timeframe.trim().toUpperCase(java.util.Locale.US);
+                : timeframe.trim().toUpperCase(Locale.US);
     }
 
     private boolean isRequiredTimeframe(String timeframe) {
@@ -269,13 +288,11 @@ public class SignalAlertCoordinator {
         signals.add(newSignal);
     }
 
-    private void evaluateConfluence(
-            String market, List<Signal> signals) {
-
+    private Signal evaluateConfluence(List<Signal> signals) {
         if (!enabled || notificationManager == null
                 || signals == null
                 || signals.size() != TIMEFRAMES.length) {
-            return;
+            return null;
         }
 
         List<MultiTimeframeEngine.TimeframeResult> results =
@@ -284,7 +301,7 @@ public class SignalAlertCoordinator {
         for (String timeframe : TIMEFRAMES) {
             Signal signal = findSignal(signals, timeframe);
 
-            if (signal == null) return;
+            if (signal == null) return null;
 
             results.add(new MultiTimeframeEngine.TimeframeResult(
                     timeframe,
@@ -298,22 +315,17 @@ public class SignalAlertCoordinator {
         MultiTimeframeEngine.ConfluenceResult confluence =
                 MultiTimeframeEngine.calculateConfluence(results);
 
-        if (confluence == null) return;
+        if (confluence == null) return null;
 
         Signal.Direction direction = confluence.getDirection();
 
         if (direction == null
                 || direction == Signal.Direction.WAIT
                 || confluence.getStrength() < 4) {
-            return;
+            return null;
         }
 
-        Signal notificationSignal =
-                selectNotificationSignal(signals, direction);
-
-        if (notificationSignal != null) {
-            notificationManager.notifySignal(notificationSignal);
-        }
+        return selectNotificationSignal(signals, direction);
     }
 
     private Signal findSignal(
@@ -342,6 +354,16 @@ public class SignalAlertCoordinator {
             Signal signal = findSignal(signals, timeframe);
 
             if (signal != null
+                    && signal.getDirection() == direction
+                    && signal.isActionable()) {
+                return signal;
+            }
+        }
+
+        for (String timeframe : priority) {
+            Signal signal = findSignal(signals, timeframe);
+
+            if (signal != null
                     && signal.getDirection() == direction) {
                 return signal;
             }
@@ -351,8 +373,8 @@ public class SignalAlertCoordinator {
     }
 
     public synchronized void clearMarket(String market) {
-        if (market != null) {
-            signalCache.remove(market.trim());
+        if (market != null && !market.trim().isEmpty()) {
+            signalCache.remove(normalizeMarket(market));
         }
     }
 
