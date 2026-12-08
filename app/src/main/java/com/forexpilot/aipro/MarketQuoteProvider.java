@@ -22,6 +22,17 @@ public interface MarketQuoteProvider {
             onQuoteReceived(symbol, price, timestamp);
         }
 
+        // Optional overload with both absolute price delta and daily percentage change.
+        default void onQuoteReceived(
+                String symbol,
+                double price,
+                double priceChange,
+                double dailyChangePercent,
+                long timestamp
+        ) {
+            onQuoteReceived(symbol, price, dailyChangePercent, timestamp);
+        }
+
         void onQuoteError(
                 String symbol,
                 String message
@@ -32,4 +43,8 @@ public interface MarketQuoteProvider {
             String symbol,
             QuoteCallback callback
     );
+
+    default void stop() {
+        // Optional lifecycle hook for providers holding network/timer resources.
+    }
 }
