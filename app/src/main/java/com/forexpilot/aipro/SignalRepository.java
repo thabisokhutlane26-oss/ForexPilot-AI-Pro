@@ -1,15 +1,24 @@
-
 package com.forexpilot.aipro;
+
+import android.os.Handler;
+import android.os.Looper;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class SignalRepository {
 
+    private static final long REQUEST_TIMEOUT_MS =
+            25L * 1000L;
+
     private final MarketDataManager marketDataManager;
     private final SignalCallback callback;
+
+    private final Handler handler =
+            new Handler(Looper.getMainLooper());
 
     private long requestGeneration = 0L;
     private boolean stopped = false;
@@ -32,6 +41,7 @@ public class SignalRepository {
             SignalCallback callback
     ) {
         this.callback = callback;
+
         this.marketDataManager =
                 new MarketDataManager(provider);
     }
@@ -65,9 +75,33 @@ public class SignalRepository {
             return;
         }
 
-        final long requestId = ++requestGeneration;
+        final long requestId =
+                ++requestGeneration;
+
+        final AtomicBoolean requestFinished =
+                new AtomicBoolean(false);
+
+        final Runnable timeoutRunnable = () -> {
+
+            if (!isCurrentRequest(requestId)
+                    || !requestFinished.compareAndSet(
+                    false, true)) {
+                return;
+            }
+
+            notifyErrorIfCurrent(
+                    requestId,
+                    "PRIMARY SIGNAL REQUEST TIMED OUT"
+            );
+        };
+
+        handler.postDelayed(
+                timeoutRunnable,
+                REQUEST_TIMEOUT_MS
+        );
 
         try {
+
             marketDataManager.requestCandles(
                     requestedSymbol,
                     requestedTimeframe,
@@ -77,6 +111,16 @@ public class SignalRepository {
                 public void onCandlesReceived(
                         List<Candle> candles
                 ) {
+
+                    if (!requestFinished.compareAndSet(
+                            false, true)) {
+                        return;
+                    }
+
+                    handler.removeCallbacks(
+                            timeoutRunnable
+                    );
+
                     if (!isCurrentRequest(requestId)) {
                         return;
                     }
@@ -91,11 +135,10 @@ public class SignalRepository {
                                 requestId,
                                 "NOT ENOUGH VALID CANDLE DATA"
                         );
+
                         return;
                     }
 
-                    // Deliver the same validated candle data
-                    // that will be used for signal analysis.
                     notifyCandles(
                             requestedSymbol,
                             requestedTimeframe,
@@ -108,23 +151,28 @@ public class SignalRepository {
                     }
 
                     try {
-                        Signal signal = SignalEngine.analyze(
-                                requestedSymbol,
-                                requestedTimeframe,
-                                safeCandles
-                        );
+
+                        Signal signal =
+                                SignalEngine.analyze(
+                                        requestedSymbol,
+                                        requestedTimeframe,
+                                        safeCandles
+                                );
 
                         if (signal == null) {
+
                             notifyErrorIfCurrent(
                                     requestId,
                                     "SIGNAL ANALYSIS RETURNED NO RESULT"
                             );
+
                             return;
                         }
 
                         notifySignal(signal, requestId);
 
                     } catch (RuntimeException exception) {
+
                         notifyErrorIfCurrent(
                                 requestId,
                                 "SIGNAL ANALYSIS FAILED"
@@ -134,11 +182,21 @@ public class SignalRepository {
 
                 @Override
                 public void onPriceReceived(double price) {
-                    // Reserved for future live-price updates.
+                    // Reserved for live price updates.
                 }
 
                 @Override
                 public void onError(String message) {
+
+                    if (!requestFinished.compareAndSet(
+                            false, true)) {
+                        return;
+                    }
+
+                    handler.removeCallbacks(
+                            timeoutRunnable
+                    );
+
                     notifyErrorIfCurrent(
                             requestId,
                             message
@@ -147,10 +205,19 @@ public class SignalRepository {
             });
 
         } catch (RuntimeException exception) {
-            notifyErrorIfCurrent(
-                    requestId,
-                    "MARKET DATA REQUEST FAILED"
-            );
+
+            if (requestFinished.compareAndSet(
+                    false, true)) {
+
+                handler.removeCallbacks(
+                        timeoutRunnable
+                );
+
+                notifyErrorIfCurrent(
+                        requestId,
+                        "MARKET DATA REQUEST FAILED"
+                );
+            }
         }
     }
 
@@ -191,18 +258,19 @@ public class SignalRepository {
                 }
         );
 
-        // Remove duplicate timestamps.
-        // If duplicates exist, keep the last valid entry.
         List<Candle> unique = new ArrayList<>();
 
         for (Candle candle : result) {
+
             if (unique.isEmpty()) {
                 unique.add(candle);
                 continue;
             }
 
             int lastIndex = unique.size() - 1;
-            Candle previous = unique.get(lastIndex);
+
+            Candle previous =
+                    unique.get(lastIndex);
 
             if (candle.getTimestamp()
                     == previous.getTimestamp()) {
@@ -220,6 +288,7 @@ public class SignalRepository {
     }
 
     private boolean isValidCandle(Candle candle) {
+
         if (candle == null) {
             return false;
         }
@@ -288,7 +357,7 @@ public class SignalRepository {
                     new ArrayList<>(candles)
             );
         } catch (RuntimeException ignored) {
-            // A chart callback must not prevent signal analysis.
+            // Isolate callback failures.
         }
     }
 
@@ -303,7 +372,7 @@ public class SignalRepository {
         try {
             callback.onSignal(signal);
         } catch (RuntimeException ignored) {
-            // Prevent UI callback errors from crashing the data flow.
+            // Isolate callback failures.
         }
     }
 
@@ -317,28 +386,35 @@ public class SignalRepository {
     }
 
     private void notifyError(String message) {
+
         if (callback == null) {
             return;
         }
 
         try {
+
             callback.onError(
-                    message == null || message.trim().isEmpty()
+                    message == null
+                            || message.trim().isEmpty()
                             ? "UNKNOWN MARKET DATA ERROR"
                             : message
             );
+
         } catch (RuntimeException ignored) {
             // Keep callback failures isolated.
         }
     }
 
     public synchronized void stop() {
+
         if (stopped) {
             return;
         }
 
         stopped = true;
         requestGeneration++;
+
+        handler.removeCallbacksAndMessages(null);
 
         marketDataManager.stop();
     }
