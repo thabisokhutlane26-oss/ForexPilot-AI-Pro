@@ -143,13 +143,15 @@ public final class PriceActionPatternEngine {
             return null;
         }
 
+        String normalizedSymbol = symbol.trim().toUpperCase(Locale.US);
+        String normalizedTimeframe = timeframe.trim().toUpperCase(Locale.US);
         Candle latest = data.get(data.size() - 1);
 
         List<Pivot> highs = findHighs(data);
         List<Pivot> lows = findLows(data);
 
         if (highs.size() < 2 || lows.size() < 2) {
-            return noPattern(symbol, timeframe, latest);
+            return noPattern(normalizedSymbol, normalizedTimeframe, latest);
         }
 
         List<Candidate> candidates = new ArrayList<>();
@@ -162,7 +164,7 @@ public final class PriceActionPatternEngine {
         detectFlag(data, candidates);
 
         if (candidates.isEmpty()) {
-            return noPattern(symbol, timeframe, latest);
+            return noPattern(normalizedSymbol, normalizedTimeframe, latest);
         }
 
         Collections.sort(
@@ -193,8 +195,8 @@ public final class PriceActionPatternEngine {
         Candidate selected = candidates.get(0);
 
         return new Result(
-                symbol.trim(),
-                timeframe.trim().toUpperCase(Locale.US),
+                normalizedSymbol,
+                normalizedTimeframe,
                 selected.pattern,
                 selected.category,
                 selected.direction,
@@ -225,8 +227,8 @@ public final class PriceActionPatternEngine {
             Candle latest
     ) {
         return new Result(
-                symbol.trim(),
-                timeframe.trim().toUpperCase(Locale.US),
+                symbol,
+                timeframe,
                 "NO CLEAR PATTERN",
                 "NONE",
                 "NEUTRAL",
@@ -240,7 +242,7 @@ public final class PriceActionPatternEngine {
     }
 
     private static double clampScore(double score) {
-        return Math.max(0, Math.min(100, score));
+        return Math.max(0.0, Math.min(100.0, score));
     }
 
     // ---------------------------------------------------------
@@ -291,7 +293,7 @@ public final class PriceActionPatternEngine {
                 status,
                 neckline.price,
                 average * 1.01,
-                status.equals("CONFIRMED") ? 88 : 72,
+                "CONFIRMED".equals(status) ? 88 : 72,
                 90
         ));
     }
@@ -344,7 +346,7 @@ public final class PriceActionPatternEngine {
                 status,
                 neckline.price,
                 average * 0.99,
-                status.equals("CONFIRMED") ? 88 : 72,
+                "CONFIRMED".equals(status) ? 88 : 72,
                 90
         ));
     }
@@ -366,6 +368,10 @@ public final class PriceActionPatternEngine {
         Pivot left = highs.get(size - 3);
         Pivot head = highs.get(size - 2);
         Pivot right = highs.get(size - 1);
+
+        if (!validPivotOrder(left, head) || !validPivotOrder(head, right)) {
+            return;
+        }
 
         if (!(head.price > left.price
                 && head.price > right.price)) {
@@ -415,7 +421,7 @@ public final class PriceActionPatternEngine {
                 status,
                 neckline,
                 head.price,
-                status.equals("CONFIRMED") ? 91 : 78,
+                "CONFIRMED".equals(status) ? 91 : 78,
                 100
         ));
     }
@@ -437,6 +443,10 @@ public final class PriceActionPatternEngine {
         Pivot left = lows.get(size - 3);
         Pivot head = lows.get(size - 2);
         Pivot right = lows.get(size - 1);
+
+        if (!validPivotOrder(left, head) || !validPivotOrder(head, right)) {
+            return;
+        }
 
         if (!(head.price < left.price
                 && head.price < right.price)) {
@@ -486,7 +496,7 @@ public final class PriceActionPatternEngine {
                 status,
                 neckline,
                 head.price,
-                status.equals("CONFIRMED") ? 91 : 78,
+                "CONFIRMED".equals(status) ? 91 : 78,
                 100
         ));
     }
@@ -561,25 +571,25 @@ public final class PriceActionPatternEngine {
         if (pattern == null) return;
 
         String status = "FORMING";
-        double breakout = Double.NaN;
-        double invalidation = Double.NaN;
+        double breakout;
+        double invalidation;
 
         if ("BULLISH".equals(direction)) {
             breakout = resistance;
-            invalidation = support;
+            invalidation = Math.min(support, l3.price);
 
             if (latest.getClose() > resistance) {
                 status = "BREAKOUT";
-            } else if (latest.getClose() < support) {
+            } else if (latest.getClose() < invalidation) {
                 status = "INVALIDATED";
             }
         } else if ("BEARISH".equals(direction)) {
             breakout = support;
-            invalidation = resistance;
+            invalidation = Math.max(resistance, h3.price);
 
             if (latest.getClose() < support) {
                 status = "BREAKOUT";
-            } else if (latest.getClose() > resistance) {
+            } else if (latest.getClose() > invalidation) {
                 status = "INVALIDATED";
             }
         } else {
@@ -623,7 +633,7 @@ public final class PriceActionPatternEngine {
     ) {
         int size = candles.size();
 
-        if (size < 40) return;
+        if (size < MIN_CANDLES) return;
 
         int impulseStart = size - 20;
         int impulseEnd = size - 10;
@@ -912,4 +922,3 @@ public final class PriceActionPatternEngine {
                 && value > 0;
     }
 }
-
