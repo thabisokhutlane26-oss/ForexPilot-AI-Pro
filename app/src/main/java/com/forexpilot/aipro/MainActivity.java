@@ -414,7 +414,7 @@ public class MainActivity extends Activity {
         LinearLayout topHeader = new LinearLayout(this);
         topHeader.setOrientation(LinearLayout.HORIZONTAL);
         topHeader.setGravity(Gravity.CENTER_VERTICAL);
-        topHeader.setPadding(dp(16), dp(12), dp(16), dp(10));
+        topHeader.setPadding(dp(14), dp(8), dp(14), dp(8));
         topHeader.setBackgroundColor(CARD);
 
         LinearLayout brandColumn = new LinearLayout(this);
@@ -424,14 +424,14 @@ public class MainActivity extends Activity {
         brandRow.setOrientation(LinearLayout.HORIZONTAL);
         brandRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        TextView brandTitle = createText("ForexPilot", 21, WHITE, true);
-        TextView proTag = createText(" AI PRO", 13, GOLD, true);
+        TextView brandTitle = createText("ForexPilot", 19, WHITE, true);
+        TextView proTag = createText(" AI PRO", 12, GOLD, true);
         brandRow.addView(brandTitle);
         brandRow.addView(proTag);
         brandColumn.addView(brandRow);
 
-        clockText = createText("--:--:-- SAST", 11, MUTED, true);
-        brandColumn.addView(clockText, params(2));
+        clockText = createText("--:--:-- SAST", 10, MUTED, true);
+        brandColumn.addView(clockText, params(1));
 
         topHeader.addView(brandColumn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -439,7 +439,7 @@ public class MainActivity extends Activity {
         statusColumn.setOrientation(LinearLayout.VERTICAL);
         statusColumn.setGravity(Gravity.END);
 
-        forexStatusText = createText("● MARKET OPEN", 11, GREEN, true);
+        forexStatusText = createText("● MARKET OPEN", 10, GREEN, true);
         statusColumn.addView(forexStatusText);
 
         connectionStatus = createText("Forex Market", 10, MUTED, false);
@@ -447,8 +447,8 @@ public class MainActivity extends Activity {
 
         topHeader.addView(statusColumn);
 
-        TextView bellButton = createText("  🔔", 18, GOLD, true);
-        bellButton.setPadding(dp(8), dp(4), dp(2), dp(4));
+        TextView bellButton = createText("  🔔", 17, GOLD, true);
+        bellButton.setPadding(dp(8), dp(2), dp(2), dp(2));
         bellButton.setOnClickListener(v -> showPage(PAGE_SETTINGS));
         topHeader.addView(bellButton);
 
@@ -471,34 +471,34 @@ public class MainActivity extends Activity {
         LinearLayout analysis = createPage(PAGE_ANALYSIS);
         LinearLayout trade = createPage(PAGE_TRADE_PLAN);
 
-        // ==================== 1. HOME SCREEN ====================
+        // ==================== 1. HOME SCREEN (FIXED, NO SCROLL) ====================
         LinearLayout heroBanner = new LinearLayout(this);
         heroBanner.setOrientation(LinearLayout.VERTICAL);
-        heroBanner.setPadding(dp(16), dp(14), dp(16), dp(14));
-        heroBanner.setBackground(createRoundedBackground(BANNER_BG, GOLD, 16));
+        heroBanner.setPadding(dp(12), dp(9), dp(12), dp(9));
+        heroBanner.setBackground(createRoundedBackground(BANNER_BG, GOLD, 14));
 
-        heroBanner.addView(createText("AI POWERED SIGNALS", 17, WHITE, true));
-        heroBanner.addView(createText("Trade with Confidence", 13, GOLD, true), params(3));
+        heroBanner.addView(createText("AI POWERED SIGNALS", 15, WHITE, true));
+        heroBanner.addView(createText("Trade with Confidence", 11, GOLD, true), params(1));
 
-        dateText = createText("", 10, MUTED, false);
-        heroBanner.addView(dateText, params(4));
+        dateText = createText("", 9, MUTED, false);
+        heroBanner.addView(dateText, params(2));
 
-        nextMarketText = createText("SCANNER • READY", 11, MUTED, true);
+        nextMarketText = createText("SCANNER • READY", 10, MUTED, true);
         heroBanner.addView(nextMarketText, params(2));
 
-        home.addView(heroBanner, params(4));
+        home.addView(heroBanner, params(2));
 
         // Market Watch Header Row
         LinearLayout watchHeaderRow = new LinearLayout(this);
         watchHeaderRow.setOrientation(LinearLayout.HORIZONTAL);
         watchHeaderRow.setGravity(Gravity.CENTER_VERTICAL);
-        watchHeaderRow.setPadding(dp(2), dp(10), dp(2), dp(6));
+        watchHeaderRow.setPadding(dp(2), dp(5), dp(2), dp(3));
 
-        TextView watchTitle = createText("Market Watch", 16, WHITE, true);
+        TextView watchTitle = createText("Market Watch", 14, WHITE, true);
         watchHeaderRow.addView(watchTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView livePricesLink = createText("Live Prices ›", 12, BLUE, true);
-        livePricesLink.setPadding(dp(6), dp(4), dp(2), dp(4));
+        TextView livePricesLink = createText("Live Prices ›", 11, BLUE, true);
+        livePricesLink.setPadding(dp(6), dp(2), dp(2), dp(2));
         livePricesLink.setOnClickListener(v -> {
             showPage(PAGE_MARKET_WATCH);
             loadMarketWatch();
@@ -506,36 +506,50 @@ public class MainActivity extends Activity {
         watchHeaderRow.addView(livePricesLink);
         home.addView(watchHeaderRow);
 
-        // 2x2 Market Watch Grid
+        // 2x2 Market Watch Grid (weighted vertical split)
+        LinearLayout watchGridBox = new LinearLayout(this);
+        watchGridBox.setOrientation(LinearLayout.VERTICAL);
+
         LinearLayout gridRow1 = new LinearLayout(this);
         gridRow1.setOrientation(LinearLayout.HORIZONTAL);
-        gridRow1.addView(createWatchCard(homeWatchPairs[0]), weightParams());
-        gridRow1.addView(createWatchCard(homeWatchPairs[1]), weightParams());
-        home.addView(gridRow1, params(2));
+        gridRow1.addView(createWatchCard(homeWatchPairs[0]), weightFillParams(0, 0, 0, dp(3)));
+        gridRow1.addView(createWatchCard(homeWatchPairs[1]), weightFillParams(0, 0, 0, dp(3)));
+
+        LinearLayout.LayoutParams row1Params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+        watchGridBox.addView(gridRow1, row1Params);
 
         LinearLayout gridRow2 = new LinearLayout(this);
         gridRow2.setOrientation(LinearLayout.HORIZONTAL);
-        gridRow2.addView(createWatchCard(homeWatchPairs[2]), weightParams());
-        gridRow2.addView(createWatchCard(homeWatchPairs[3]), weightParams());
-        home.addView(gridRow2, params(8));
+        gridRow2.addView(createWatchCard(homeWatchPairs[2]), weightFillParams(0, dp(3), 0, 0));
+        gridRow2.addView(createWatchCard(homeWatchPairs[3]), weightFillParams(0, dp(3), 0, 0));
+
+        LinearLayout.LayoutParams row2Params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+        watchGridBox.addView(gridRow2, row2Params);
+
+        LinearLayout.LayoutParams watchGridBoxParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+        watchGridBoxParams.topMargin = dp(2);
+        home.addView(watchGridBox, watchGridBoxParams);
 
         // Latest AI Signal Card
         LinearLayout latestSignalCard = new LinearLayout(this);
         latestSignalCard.setOrientation(LinearLayout.VERTICAL);
-        latestSignalCard.setPadding(dp(16), dp(14), dp(16), dp(14));
-        latestSignalCard.setBackground(createRoundedBackground(BANNER_BG, CARD_BORDER, 16));
+        latestSignalCard.setPadding(dp(12), dp(9), dp(12), dp(9));
+        latestSignalCard.setBackground(createRoundedBackground(BANNER_BG, CARD_BORDER, 14));
         latestSignalCard.setOnClickListener(v -> showPage(PAGE_SIGNALS));
 
         LinearLayout signalTopRow = new LinearLayout(this);
         signalTopRow.setOrientation(LinearLayout.HORIZONTAL);
         signalTopRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        TextView latestHeading = createText("★  Latest AI Signal", 13, GOLD, true);
+        TextView latestHeading = createText("★  Latest AI Signal", 12, GOLD, true);
         signalTopRow.addView(latestHeading, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        latestTfPillText = createText(selectedTimeframe, 11, WHITE, true);
-        latestTfPillText.setPadding(dp(10), dp(3), dp(10), dp(3));
-        latestTfPillText.setBackground(createRoundedBackground(CARD, BLUE, 12));
+        latestTfPillText = createText(selectedTimeframe, 10, WHITE, true);
+        latestTfPillText.setPadding(dp(8), dp(2), dp(8), dp(2));
+        latestTfPillText.setBackground(createRoundedBackground(CARD, BLUE, 10));
         signalTopRow.addView(latestTfPillText);
         latestSignalCard.addView(signalTopRow);
 
@@ -543,74 +557,76 @@ public class MainActivity extends Activity {
         pairBadgeRow.setOrientation(LinearLayout.HORIZONTAL);
         pairBadgeRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        latestPairText = createText(selectedMarket, 18, WHITE, true);
+        latestPairText = createText(selectedMarket, 16, WHITE, true);
         pairBadgeRow.addView(latestPairText);
 
-        latestBadgeText = createText("WAIT", 12, Color.BLACK, true);
-        latestBadgeText.setPadding(dp(14), dp(4), dp(14), dp(4));
-        latestBadgeText.setBackground(createRoundedBackground(YELLOW, 0, 12));
+        latestBadgeText = createText("WAIT", 11, Color.BLACK, true);
+        latestBadgeText.setPadding(dp(11), dp(2), dp(11), dp(2));
+        latestBadgeText.setBackground(createRoundedBackground(YELLOW, 0, 10));
 
         LinearLayout.LayoutParams badgeParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        badgeParams.leftMargin = dp(10);
+        badgeParams.leftMargin = dp(8);
         pairBadgeRow.addView(latestBadgeText, badgeParams);
 
-        latestSignalCard.addView(pairBadgeRow, params(8));
+        latestSignalCard.addView(pairBadgeRow, params(4));
 
         LinearLayout levelsInlineRow = new LinearLayout(this);
         levelsInlineRow.setOrientation(LinearLayout.HORIZONTAL);
 
-        latestEntryText = createText("Entry: --", 12, WHITE, true);
-        latestSlText = createText("SL: --", 12, RED, true);
-        latestTpText = createText("TP: --", 12, GREEN, true);
+        latestEntryText = createText("Entry: --", 11, WHITE, true);
+        latestSlText = createText("SL: --", 11, RED, true);
+        latestTpText = createText("TP: --", 11, GREEN, true);
 
         LinearLayout.LayoutParams slParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        slParams.leftMargin = dp(12);
+        slParams.leftMargin = dp(10);
 
         LinearLayout.LayoutParams tpParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tpParams.leftMargin = dp(12);
+        tpParams.leftMargin = dp(10);
 
         levelsInlineRow.addView(latestEntryText);
         levelsInlineRow.addView(latestSlText, slParams);
         levelsInlineRow.addView(latestTpText, tpParams);
-        latestSignalCard.addView(levelsInlineRow, params(8));
+        latestSignalCard.addView(levelsInlineRow, params(4));
 
-        homeTradeStyleText = createText("TRADE STYLE • WAIT", 12, YELLOW, true);
-        latestSignalCard.addView(homeTradeStyleText, params(8));
+        homeTradeStyleText = createText("TRADE STYLE • WAIT", 11, YELLOW, true);
+        latestSignalCard.addView(homeTradeStyleText, params(4));
 
-        homeConfidenceText = createText("CONFIDENCE • --", 11, MUTED, true);
-        latestSignalCard.addView(homeConfidenceText, params(2));
+        homeConfidenceText = createText("CONFIDENCE • --", 10, MUTED, true);
+        latestSignalCard.addView(homeConfidenceText, params(1));
 
-        homeReviewTimeText = createText("REVIEW • --", 11, BLUE, true);
-        latestSignalCard.addView(homeReviewTimeText, params(2));
+        homeReviewTimeText = createText("REVIEW • --", 10, BLUE, true);
+        latestSignalCard.addView(homeReviewTimeText, params(1));
 
-        homeStyleReasonText = createText("Waiting for confirmed timeframe agreement.", 11, MUTED, false);
-        latestSignalCard.addView(homeStyleReasonText, params(2));
+        homeStyleReasonText = createText("Waiting for confirmed timeframe agreement.", 10, MUTED, false);
+        homeStyleReasonText.setMaxLines(2);
+        latestSignalCard.addView(homeStyleReasonText, params(1));
 
-        home.addView(latestSignalCard, params(10));
+        home.addView(latestSignalCard, params(6));
 
         // Scan Markets Gold Button
         scanButton = new Button(this);
         scanButton.setText("◎  Scan Markets");
-        scanButton.setTextSize(15);
+        scanButton.setTextSize(14);
         scanButton.setTextColor(Color.rgb(22, 16, 4));
         scanButton.setAllCaps(false);
         scanButton.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        scanButton.setMinHeight(dp(50));
-        scanButton.setBackground(createRoundedBackground(GOLD, 0, 14));
+        scanButton.setMinHeight(dp(44));
+        scanButton.setMinimumHeight(dp(44));
+        scanButton.setBackground(createRoundedBackground(GOLD, 0, 12));
         scanButton.setOnClickListener(v -> scanAllMarkets());
-        home.addView(scanButton, params(10));
+        home.addView(scanButton, params(6));
 
-        // ==================== 2. CHARTS SCREEN ====================
-        LinearLayout chartTopBar = createCard();
+        // ==================== 2. CHARTS SCREEN (FIXED, WEIGHTED CHART) ====================
+        LinearLayout chartTopBar = createCompactCard();
         LinearLayout pairSelectRow = new LinearLayout(this);
         pairSelectRow.setOrientation(LinearLayout.HORIZONTAL);
         pairSelectRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        TextView backFromChart = createText("←  ", 18, WHITE, true);
-        backFromChart.setPadding(dp(2), dp(4), dp(6), dp(4));
+        TextView backFromChart = createText("←  ", 17, WHITE, true);
+        backFromChart.setPadding(dp(2), dp(2), dp(6), dp(2));
         backFromChart.setOnClickListener(v -> showPage(PAGE_HOME));
         pairSelectRow.addView(backFromChart);
 
@@ -629,12 +645,12 @@ public class MainActivity extends Activity {
         priceRow.setOrientation(LinearLayout.HORIZONTAL);
         priceRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        chartPriceText = createText("--", 26, WHITE, true);
+        chartPriceText = createText("--", 22, WHITE, true);
         priceRow.addView(chartPriceText);
 
-        chartDeltaText = createText("  +0.000%", 13, GREEN, true);
+        chartDeltaText = createText("  +0.000%", 12, GREEN, true);
         priceRow.addView(chartDeltaText);
-        chartTopBar.addView(priceRow, params(8));
+        chartTopBar.addView(priceRow, params(4));
 
         // Timeframe selector strip
         HorizontalScrollView tfScroll = new HorizontalScrollView(this);
@@ -647,16 +663,20 @@ public class MainActivity extends Activity {
             tfBtn.setOnClickListener(v -> selectTimeframe(tf));
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            p.rightMargin = dp(6);
+            p.rightMargin = dp(5);
             tfStrip.addView(tfBtn, p);
             chartTfButtons.add(tfBtn);
         }
         tfScroll.addView(tfStrip);
-        chartTopBar.addView(tfScroll, params(8));
-        charts.addView(chartTopBar, params(4));
+        chartTopBar.addView(tfScroll, params(5));
+        charts.addView(chartTopBar, params(2));
 
-        // Chart Canvas Card
-        LinearLayout chartCanvasCard = createCard();
+        // Chart Canvas Card (expands to fill screen height)
+        LinearLayout chartCanvasCard = createCompactCard();
+        LinearLayout.LayoutParams chartCardParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+        chartCardParams.topMargin = dp(5);
+        charts.addView(chartCanvasCard, chartCardParams);
 
         LinearLayout styleRow = new LinearLayout(this);
         styleRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -677,12 +697,13 @@ public class MainActivity extends Activity {
         forexChartView = new ForexChartView(this);
         forexChartView.setChartMode(chartMode);
 
-        int chartHeight = getResources().getConfiguration().orientation
-                == Configuration.ORIENTATION_LANDSCAPE ? 260 : 360;
+        int minChartHeight = getResources().getConfiguration().orientation
+                == Configuration.ORIENTATION_LANDSCAPE ? 140 : 180;
+        forexChartView.setMinimumHeight(dp(minChartHeight));
 
         LinearLayout.LayoutParams chartCanvasParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(chartHeight));
-        chartCanvasParams.topMargin = dp(8);
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+        chartCanvasParams.topMargin = dp(6);
         chartCanvasCard.addView(forexChartView, chartCanvasParams);
 
         // Bottom chart toolbar: Zoom In, Zoom Out, Reset, Plan
@@ -706,16 +727,15 @@ public class MainActivity extends Activity {
         chartToolsRow.addView(resetZoomBtn, weightParams());
         chartToolsRow.addView(planShortcutBtn, weightParams());
 
-        chartCanvasCard.addView(chartToolsRow, params(10));
-        charts.addView(chartCanvasCard, params(8));
+        chartCanvasCard.addView(chartToolsRow, params(6));
 
-        // ==================== 3. SIGNALS SCREEN ====================
-        LinearLayout signalsHeaderCard = createCard();
+        // ==================== 3. SIGNALS SCREEN (FIXED, WEIGHTED LIST) ====================
+        LinearLayout signalsHeaderCard = createCompactCard();
         LinearLayout sigTitleRow = new LinearLayout(this);
         sigTitleRow.setOrientation(LinearLayout.HORIZONTAL);
         sigTitleRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        sigTitleRow.addView(createText("⚡  AI Signals", 18, WHITE, true),
+        sigTitleRow.addView(createText("⚡  AI Signals", 17, WHITE, true),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         List<String> filterOptions = new ArrayList<>();
@@ -729,41 +749,44 @@ public class MainActivity extends Activity {
         sigTitleRow.addView(signalFilterSpinner);
 
         signalsHeaderCard.addView(sigTitleRow);
-        signals.addView(signalsHeaderCard, params(4));
+        signals.addView(signalsHeaderCard, params(2));
 
         signalsListContainer = new LinearLayout(this);
         signalsListContainer.setOrientation(LinearLayout.VERTICAL);
-        signals.addView(signalsListContainer, params(6));
+        LinearLayout.LayoutParams signalsListParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+        signalsListParams.topMargin = dp(5);
+        signals.addView(signalsListContainer, signalsListParams);
 
-        // ==================== 4. SETTINGS SCREEN ====================
-        LinearLayout settingsTopCard = createCard();
-        settingsTopCard.addView(createText("⚙  Settings", 20, WHITE, true));
-        settingsTopCard.addView(createText("Manage scanners, history, analysis, and preferences.", 12, MUTED, false), params(3));
-        settings.addView(settingsTopCard, params(4));
+        // ==================== 4. SETTINGS SCREEN (FIXED, COMPACT LAYOUT) ====================
+        LinearLayout settingsTopCard = createCompactCard();
+        settingsTopCard.addView(createText("⚙  Settings", 17, WHITE, true));
+        settingsTopCard.addView(createText("Scanners, history, analysis & preferences.", 10, MUTED, false), params(1));
+        settings.addView(settingsTopCard, params(2));
 
         LinearLayout setRow1 = new LinearLayout(this);
         setRow1.setOrientation(LinearLayout.HORIZONTAL);
-        setRow1.addView(createSettingsTile("📈", "Market Watch", null, BLUE, () -> {
+        setRow1.addView(createCompactSettingsTile("📈", "Market Watch", null, BLUE, () -> {
             showPage(PAGE_MARKET_WATCH);
             loadMarketWatch();
         }), weightParams());
-        setRow1.addView(createSettingsTile("🕒", "Signal History", null, GOLD, () -> {
+        setRow1.addView(createCompactSettingsTile("🕒", "Signal History", null, GOLD, () -> {
             showPage(PAGE_SIGNAL_HISTORY);
             loadSignalHistory();
         }), weightParams());
-        settings.addView(setRow1, params(6));
+        settings.addView(setRow1, params(4));
 
         LinearLayout setRow2 = new LinearLayout(this);
         setRow2.setOrientation(LinearLayout.HORIZONTAL);
-        setRow2.addView(createSettingsTile("🎯", "Analysis", null, BLUE, () -> showPage(PAGE_ANALYSIS)), weightParams());
-        setRow2.addView(createSettingsTile("📋", "Trade Plan", null, GREEN, () -> showPage(PAGE_TRADE_PLAN)), weightParams());
-        settings.addView(setRow2, params(8));
+        setRow2.addView(createCompactSettingsTile("🎯", "Analysis", null, BLUE, () -> showPage(PAGE_ANALYSIS)), weightParams());
+        setRow2.addView(createCompactSettingsTile("📋", "Trade Plan", null, GREEN, () -> showPage(PAGE_TRADE_PLAN)), weightParams());
+        settings.addView(setRow2, params(4));
 
         LinearLayout setRow3 = new LinearLayout(this);
         setRow3.setOrientation(LinearLayout.HORIZONTAL);
 
         final TextView[] alertRef = new TextView[1];
-        setRow3.addView(createSettingsTile(
+        setRow3.addView(createCompactSettingsTile(
                 "🔔",
                 notificationsEnabled ? "Alerts: ON" : "Alerts: OFF",
                 alertRef,
@@ -772,7 +795,7 @@ public class MainActivity extends Activity {
         alertTileTitleView = alertRef[0];
 
         final TextView[] themeRef = new TextView[1];
-        setRow3.addView(createSettingsTile(
+        setRow3.addView(createCompactSettingsTile(
                 "🎨",
                 lightMode ? "Dark Mode" : "Light Mode",
                 themeRef,
@@ -780,32 +803,49 @@ public class MainActivity extends Activity {
                 this::toggleTheme), weightParams());
         themeTileTitleView = themeRef[0];
 
-        settings.addView(setRow3, params(8));
+        settings.addView(setRow3, params(4));
 
-        // ForexPilot AI Pro Banner Card
+        // ForexPilot AI Pro Compact Banner Card
         LinearLayout proBanner = new LinearLayout(this);
         proBanner.setOrientation(LinearLayout.VERTICAL);
-        proBanner.setPadding(dp(16), dp(14), dp(16), dp(14));
-        proBanner.setBackground(createRoundedBackground(BANNER_BG, GOLD, 16));
-        proBanner.addView(createText("👑  ForexPilot AI Pro", 16, WHITE, true));
-        proBanner.addView(createText("Trade Smarter. Trade Better.", 12, GOLD, true), params(3));
-        proBanner.addView(createText("Signals are informational and are not financial advice.", 11, MUTED, false), params(4));
-        settings.addView(proBanner, params(10));
+        proBanner.setPadding(dp(12), dp(8), dp(12), dp(8));
+        proBanner.setBackground(createRoundedBackground(BANNER_BG, GOLD, 12));
+        proBanner.addView(createText("👑  ForexPilot AI Pro • Trade Smarter. Trade Better.", 11, GOLD, true));
+        proBanner.addView(createText("Signals are informational and not financial advice.", 9, MUTED, false), params(2));
+        settings.addView(proBanner, params(5));
 
-        // Forex Sessions Card
-        LinearLayout sessionsCard = createCard();
-        sessionsCard.addView(createText("FOREX SESSIONS • SAST", 15, WHITE, true));
-        sydneySessionText = createSessionRow("SYDNEY");
-        tokyoSessionText = createSessionRow("TOKYO");
-        londonSessionText = createSessionRow("LONDON");
-        newYorkSessionText = createSessionRow("NEW YORK");
-        sessionsCard.addView(sydneySessionText, params(8));
-        sessionsCard.addView(tokyoSessionText, params(6));
-        sessionsCard.addView(londonSessionText, params(6));
-        sessionsCard.addView(newYorkSessionText, params(6));
-        settings.addView(sessionsCard, params(10));
+        // Forex Sessions Compact Card
+        LinearLayout sessionsCard = createCompactCard();
+        LinearLayout.LayoutParams sessionsCardParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+        sessionsCardParams.topMargin = dp(5);
+        sessionsCard.addView(createText("FOREX SESSIONS • SAST", 12, WHITE, true));
 
-        // ==================== SUBPAGES ====================
+        LinearLayout sessionsGrid = new LinearLayout(this);
+        sessionsGrid.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams sessionsGridParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+        sessionsGridParams.topMargin = dp(4);
+
+        sydneySessionText = createCompactSessionRow("SYDNEY");
+        tokyoSessionText = createCompactSessionRow("TOKYO");
+        londonSessionText = createCompactSessionRow("LONDON");
+        newYorkSessionText = createCompactSessionRow("NEW YORK");
+
+        LinearLayout.LayoutParams sessionRowParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+        sessionRowParams.topMargin = dp(2);
+
+        sessionsGrid.addView(sydneySessionText, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        sessionsGrid.addView(tokyoSessionText, sessionRowParams);
+        sessionsGrid.addView(londonSessionText, sessionRowParams);
+        sessionsGrid.addView(newYorkSessionText, sessionRowParams);
+
+        sessionsCard.addView(sessionsGrid, sessionsGridParams);
+        settings.addView(sessionsCard, sessionsCardParams);
+
+        // ==================== SUBPAGES (SCROLLABLE) ====================
         addSubpageBackButton(marketWatch, "MARKET WATCH", PAGE_SETTINGS);
         marketWatchBody = new LinearLayout(this);
         marketWatchBody.setOrientation(LinearLayout.VERTICAL);
@@ -897,7 +937,7 @@ public class MainActivity extends Activity {
         // ==================== BOTTOM NAV (4 TABS) ====================
         LinearLayout nav = new LinearLayout(this);
         nav.setOrientation(LinearLayout.HORIZONTAL);
-        nav.setPadding(dp(4), dp(6), dp(4), dp(6));
+        nav.setPadding(dp(4), dp(5), dp(4), dp(5));
         nav.setBackgroundColor(CARD);
 
         String[] navLabels = {
@@ -913,11 +953,13 @@ public class MainActivity extends Activity {
             button.setAllCaps(false);
             button.setMinWidth(0);
             button.setMinimumWidth(0);
-            button.setPadding(dp(2), dp(4), dp(2), dp(4));
+            button.setMinHeight(0);
+            button.setMinimumHeight(0);
+            button.setPadding(dp(2), dp(3), dp(2), dp(3));
             button.setTextColor(WHITE);
             button.setOnClickListener(v -> showPage(targetPage));
 
-            LinearLayout.LayoutParams navParams = new LinearLayout.LayoutParams(0, dp(56), 1f);
+            LinearLayout.LayoutParams navParams = new LinearLayout.LayoutParams(0, dp(50), 1f);
             navParams.setMargins(dp(3), 0, dp(3), 0);
             nav.addView(button, navParams);
         }
@@ -970,26 +1012,27 @@ public class MainActivity extends Activity {
     private LinearLayout createWatchCard(String pair) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(12), dp(12), dp(12), dp(12));
-        card.setBackground(createRoundedBackground(CARD, CARD_BORDER, 14));
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(10), dp(7), dp(10), dp(7));
+        card.setBackground(createRoundedBackground(CARD, CARD_BORDER, 12));
 
-        TextView pairLabel = createText(pair, 13, WHITE, true);
+        TextView pairLabel = createText(pair, 12, WHITE, true);
         card.addView(pairLabel);
 
-        TextView priceView = createText("--", 17, WHITE, true);
-        card.addView(priceView, params(6));
+        TextView priceView = createText("--", 15, WHITE, true);
+        card.addView(priceView, params(2));
 
         LinearLayout bottomRow = new LinearLayout(this);
         bottomRow.setOrientation(LinearLayout.HORIZONTAL);
         bottomRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        TextView changeView = createText("—", 11, MUTED, true);
+        TextView changeView = createText("—", 10, MUTED, true);
         bottomRow.addView(changeView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         SparklineView sparkline = new SparklineView(this);
-        bottomRow.addView(sparkline, new LinearLayout.LayoutParams(dp(56), dp(24)));
+        bottomRow.addView(sparkline, new LinearLayout.LayoutParams(dp(48), dp(18)));
 
-        card.addView(bottomRow, params(6));
+        card.addView(bottomRow, params(2));
 
         card.setOnClickListener(v -> {
             selectedMarket = pair;
@@ -1014,7 +1057,7 @@ public class MainActivity extends Activity {
         return card;
     }
 
-    private LinearLayout createSettingsTile(
+    private LinearLayout createCompactSettingsTile(
             String icon,
             String title,
             TextView[] outTitleRef,
@@ -1023,20 +1066,20 @@ public class MainActivity extends Activity {
         LinearLayout tile = new LinearLayout(this);
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setGravity(Gravity.CENTER);
-        tile.setPadding(dp(12), dp(16), dp(12), dp(16));
-        tile.setBackground(createRoundedBackground(CARD, CARD_BORDER, 14));
+        tile.setPadding(dp(8), dp(9), dp(8), dp(9));
+        tile.setBackground(createRoundedBackground(CARD, CARD_BORDER, 12));
         tile.setOnClickListener(v -> {
             if (onClick != null) {
                 onClick.run();
             }
         });
 
-        TextView iconView = createText(icon, 22, accentColor, true);
+        TextView iconView = createText(icon, 18, accentColor, true);
         tile.addView(iconView);
 
-        TextView titleView = createText(title, 13, WHITE, true);
+        TextView titleView = createText(title, 12, WHITE, true);
         titleView.setGravity(Gravity.CENTER);
-        tile.addView(titleView, params(6));
+        tile.addView(titleView, params(3));
 
         if (outTitleRef != null && outTitleRef.length > 0) {
             outTitleRef[0] = titleView;
@@ -1164,7 +1207,7 @@ public class MainActivity extends Activity {
             if (latestTfPillText != null) latestTfPillText.setText(selectedTimeframe);
             if (latestBadgeText != null) {
                 latestBadgeText.setText("WAIT");
-                latestBadgeText.setBackground(createRoundedBackground(YELLOW, 0, 12));
+                latestBadgeText.setBackground(createRoundedBackground(YELLOW, 0, 10));
             }
             if (latestEntryText != null) latestEntryText.setText("Entry: --");
             if (latestSlText != null) latestSlText.setText("SL: --");
@@ -1181,7 +1224,7 @@ public class MainActivity extends Activity {
 
         if (latestBadgeText != null) {
             latestBadgeText.setText(active.getDirection().name());
-            latestBadgeText.setBackground(createRoundedBackground(badgeColor, 0, 12));
+            latestBadgeText.setBackground(createRoundedBackground(badgeColor, 0, 10));
         }
 
         if (latestEntryText != null) {
@@ -1228,38 +1271,42 @@ public class MainActivity extends Activity {
             return;
         }
 
-        for (Signal sig : filtered) {
+        int maxVisibleCards = 4;
+        int visibleCount = Math.min(filtered.size(), maxVisibleCards);
+
+        for (int i = 0; i < visibleCount; i++) {
+            Signal sig = filtered.get(i);
             LinearLayout itemCard = new LinearLayout(this);
             itemCard.setOrientation(LinearLayout.HORIZONTAL);
             itemCard.setGravity(Gravity.CENTER_VERTICAL);
-            itemCard.setPadding(dp(14), dp(12), dp(14), dp(12));
-            itemCard.setBackground(createRoundedBackground(CARD, CARD_BORDER, 14));
+            itemCard.setPadding(dp(12), dp(9), dp(12), dp(9));
+            itemCard.setBackground(createRoundedBackground(CARD, CARD_BORDER, 12));
 
             boolean isBuy = sig.getDirection() == Signal.Direction.BUY;
             boolean isSell = sig.getDirection() == Signal.Direction.SELL;
             int pillColor = isBuy ? GREEN : (isSell ? RED : YELLOW);
 
-            TextView badge = createText(sig.getDirection().name(), 12, Color.BLACK, true);
+            TextView badge = createText(sig.getDirection().name(), 11, Color.BLACK, true);
             badge.setGravity(Gravity.CENTER);
-            badge.setPadding(dp(10), dp(10), dp(10), dp(10));
-            badge.setBackground(createRoundedBackground(pillColor, 0, 12));
-            itemCard.addView(badge, new LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT));
+            badge.setPadding(dp(8), dp(8), dp(8), dp(8));
+            badge.setBackground(createRoundedBackground(pillColor, 0, 10));
+            itemCard.addView(badge, new LinearLayout.LayoutParams(dp(58), ViewGroup.LayoutParams.WRAP_CONTENT));
 
             LinearLayout midCol = new LinearLayout(this);
             midCol.setOrientation(LinearLayout.VERTICAL);
-            midCol.setPadding(dp(12), 0, dp(8), 0);
-            midCol.addView(createText(sig.getSymbol(), 15, WHITE, true));
-            midCol.addView(createText(sig.getTimeframe() + " • " + sig.getTrend(), 11, MUTED, false), params(2));
+            midCol.setPadding(dp(10), 0, dp(8), 0);
+            midCol.addView(createText(sig.getSymbol(), 14, WHITE, true));
+            midCol.addView(createText(sig.getTimeframe() + " • " + sig.getTrend(), 10, MUTED, false), params(1));
             itemCard.addView(midCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
             LinearLayout rightCol = new LinearLayout(this);
             rightCol.setOrientation(LinearLayout.VERTICAL);
             rightCol.setGravity(Gravity.END);
-            rightCol.addView(createText("Entry: " + formatPrice(sig.getSymbol(), sig.getEntry()), 11, WHITE, true));
+            rightCol.addView(createText("Entry: " + formatPrice(sig.getSymbol(), sig.getEntry()), 10, WHITE, true));
             rightCol.addView(createText("SL: " + (isFinite(sig.getStopLoss()) && sig.getStopLoss() > 0
-                    ? formatPrice(sig.getSymbol(), sig.getStopLoss()) : "--"), 11, RED, false), params(1));
+                    ? formatPrice(sig.getSymbol(), sig.getStopLoss()) : "--"), 10, RED, false), params(1));
             rightCol.addView(createText("TP: " + (isFinite(sig.getTakeProfit1()) && sig.getTakeProfit1() > 0
-                    ? formatPrice(sig.getSymbol(), sig.getTakeProfit1()) : "--"), 11, GREEN, false), params(1));
+                    ? formatPrice(sig.getSymbol(), sig.getTakeProfit1()) : "--"), 10, GREEN, false), params(1));
             itemCard.addView(rightCol);
 
             itemCard.setOnClickListener(v -> {
@@ -1277,7 +1324,14 @@ public class MainActivity extends Activity {
                 showPage(PAGE_TRADE_PLAN);
             });
 
-            signalsListContainer.addView(itemCard, params(8));
+            signalsListContainer.addView(itemCard, params(i == 0 ? 0 : 5));
+        }
+
+        if (filtered.size() > maxVisibleCards) {
+            TextView moreNote = createText(
+                    "Showing top " + maxVisibleCards + " of " + filtered.size() + " signals (filter by pair above).",
+                    10, MUTED, false);
+            signalsListContainer.addView(moreNote, params(5));
         }
     }
 
@@ -1338,7 +1392,7 @@ public class MainActivity extends Activity {
     private void setActionButtonSelected(Button button, boolean selected) {
         if (button == null) return;
         GradientDrawable background = new GradientDrawable();
-        background.setCornerRadius(dp(9));
+        background.setCornerRadius(dp(8));
         background.setColor(selected ? BUTTON_BACKGROUND : FIELD_BACKGROUND);
         background.setStroke(dp(1), selected ? BLUE : CARD_BORDER);
         button.setBackground(background);
@@ -1352,13 +1406,29 @@ public class MainActivity extends Activity {
         button.setAllCaps(false);
         button.setMinWidth(0);
         button.setMinimumWidth(0);
-        button.setPadding(dp(8), dp(6), dp(8), dp(6));
+        button.setMinHeight(0);
+        button.setMinimumHeight(0);
+        button.setPadding(dp(8), dp(5), dp(8), dp(5));
         button.setTextColor(WHITE);
-        button.setBackground(createRoundedBackground(FIELD_BACKGROUND, CARD_BORDER, 9));
+        button.setBackground(createRoundedBackground(FIELD_BACKGROUND, CARD_BORDER, 8));
         return button;
     }
 
     private LinearLayout createPage(int index) {
+        boolean isMainTab = index >= PAGE_HOME && index <= PAGE_SETTINGS;
+
+        if (isMainTab) {
+            LinearLayout body = new LinearLayout(this);
+            body.setOrientation(LinearLayout.VERTICAL);
+            body.setPadding(dp(10), dp(6), dp(10), dp(8));
+            body.setBackgroundColor(BACKGROUND);
+
+            appPages[index] = body;
+            pageContainer.addView(body, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            return body;
+        }
+
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setBackgroundColor(BACKGROUND);
@@ -1701,8 +1771,8 @@ public class MainActivity extends Activity {
         hm.setTimeZone(SAST_TZ);
         String sastTime = hm.format(now);
 
-        view.setText("●  " + name + "     " + (open ? "OPEN" : "CLOSED")
-                + "\n    Local " + localTime + "  •  SAST " + sastTime);
+        view.setText("● " + name + " • " + (open ? "OPEN" : "CLOSED")
+                + " • " + localTime + " (" + sastTime + " SAST)");
         view.setTextColor(open ? GREEN : MUTED);
     }
 
@@ -2225,10 +2295,11 @@ public class MainActivity extends Activity {
                         : direction == Signal.Direction.SELL ? RED : YELLOW);
     }
 
-    private TextView createSessionRow(String name) {
-        TextView view = createText("● " + name + "     CHECKING...", 12, MUTED, true);
-        view.setPadding(dp(12), dp(12), dp(12), dp(12));
-        view.setBackground(createRoundedBackground(FIELD_BACKGROUND, CARD_BORDER, 12));
+    private TextView createCompactSessionRow(String name) {
+        TextView view = createText("● " + name + " • CHECKING...", 11, MUTED, true);
+        view.setGravity(Gravity.CENTER_VERTICAL);
+        view.setPadding(dp(10), dp(4), dp(10), dp(4));
+        view.setBackground(createRoundedBackground(FIELD_BACKGROUND, CARD_BORDER, 9));
         return view;
     }
 
@@ -2241,7 +2312,7 @@ public class MainActivity extends Activity {
                 TextView text = (TextView) view;
                 text.setTextColor(lightMode ? Color.BLACK : Color.WHITE);
                 text.setBackgroundColor(lightMode ? Color.WHITE : FIELD_BACKGROUND);
-                text.setPadding(dp(12), dp(8), dp(12), dp(8));
+                text.setPadding(dp(10), dp(6), dp(10), dp(6));
                 return text;
             }
 
@@ -2301,6 +2372,14 @@ public class MainActivity extends Activity {
         return card;
     }
 
+    private LinearLayout createCompactCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(11), dp(8), dp(11), dp(8));
+        card.setBackground(createRoundedBackground(CARD, CARD_BORDER, 12));
+        return card;
+    }
+
     private GradientDrawable createRoundedBackground(int color, int strokeColor, int radius) {
         GradientDrawable background = new GradientDrawable();
         background.setColor(color);
@@ -2321,7 +2400,18 @@ public class MainActivity extends Activity {
     private LinearLayout.LayoutParams weightParams() {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        p.setMargins(dp(4), 0, dp(4), 0);
+        p.setMargins(dp(3), 0, dp(3), 0);
+        return p;
+    }
+
+    private LinearLayout.LayoutParams weightFillParams(int topMargin, int bottomMargin) {
+        return weightFillParams(topMargin, 0, bottomMargin, 0);
+    }
+
+    private LinearLayout.LayoutParams weightFillParams(int leftMargin, int topMargin, int rightMargin, int bottomMargin) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
+        p.setMargins(leftMargin, topMargin, rightMargin, bottomMargin);
         return p;
     }
 
@@ -2351,7 +2441,7 @@ public class MainActivity extends Activity {
         button.setTextColor(Color.WHITE);
         button.setAllCaps(false);
         button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        button.setMinHeight(dp(46));
+        button.setMinHeight(dp(44));
         button.setBackground(createRoundedBackground(BUTTON_BACKGROUND, 0, 12));
         return button;
     }
