@@ -9,6 +9,7 @@ import android.graphics.DashPathEffect;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
@@ -184,8 +185,9 @@ public final class ForexPilotVisuals {
     }
 
     /**
-     * Wraps a content view with the AI robot backdrop. Uses an uploaded drawable
-     * from res/drawable when present, otherwise draws the animated Canvas robot backdrop.
+     * Wraps a content view with the AI robot backdrop. Keeps the uploaded robot image
+     * anchored in place and adds a live eye/core pulse + scan line over it so the
+     * robot feels active without sliding the screen.
      */
     public static FrameLayout wrapWithAiRobotBackdrop(Context context, View contentView) {
         FrameLayout container = new FrameLayout(context);
@@ -206,8 +208,12 @@ public final class ForexPilotVisuals {
             imageBackdrop.setLayoutParams(matchParams);
             imageBackdrop.setImageDrawable(uploadedRobot);
             imageBackdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            imageBackdrop.setAlpha(0.35f);
+            imageBackdrop.setAlpha(0.38f);
             container.addView(imageBackdrop);
+
+            RobotActiveOverlayView liveOverlay = new RobotActiveOverlayView(context);
+            liveOverlay.setLayoutParams(matchParams);
+            container.addView(liveOverlay);
         } else {
             RobotBackgroundView canvasBackdrop = new RobotBackgroundView(context);
             canvasBackdrop.setLayoutParams(matchParams);
@@ -258,6 +264,123 @@ public final class ForexPilotVisuals {
     public static int dp(Context context, int value) {
         float density = context.getResources().getDisplayMetrics().density;
         return Math.round(value * density);
+    }
+
+    /**
+     * Animates subtle eye glow, chest core pulse, and a scanner sweep over the
+     * stationary robot artwork so it stays alive without moving the background.
+     */
+    public static final class RobotActiveOverlayView extends View {
+        private final Paint eyeGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint coreGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint scanLinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        private ValueAnimator pulseAnimator;
+        private float phase = 0f;
+
+        public RobotActiveOverlayView(Context context) {
+            super(context);
+            init();
+            startPulseLoop();
+        }
+
+        private void init() {
+            eyeGlowPaint.setStyle(Paint.Style.FILL);
+            coreGlowPaint.setStyle(Paint.Style.FILL);
+
+            scanLinePaint.setStyle(Paint.Style.STROKE);
+            scanLinePaint.setStrokeWidth(dp(getContext(), 2));
+
+            ringPaint.setStyle(Paint.Style.STROKE);
+            ringPaint.setStrokeWidth(dp(getContext(), 1));
+            ringPaint.setColor(Color.argb(48, 56, 189, 248));
+        }
+
+        private void startPulseLoop() {
+            pulseAnimator = ValueAnimator.ofFloat(0f, 1f);
+            pulseAnimator.setDuration(2600L);
+            pulseAnimator.setRepeatCount(ValueAnimator.INFINITE);
+            pulseAnimator.setRepeatMode(ValueAnimator.RESTART);
+            pulseAnimator.addUpdateListener(anim -> {
+                phase = (float) anim.getAnimatedValue();
+                invalidate();
+            });
+            pulseAnimator.start();
+        }
+
+        @Override
+        protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            if (pulseAnimator != null && !pulseAnimator.isStarted()) {
+                pulseAnimator.start();
+            }
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            if (pulseAnimator != null) {
+                pulseAnimator.cancel();
+            }
+            super.onDetachedFromWindow();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+
+            float wave = 0.5f + 0.5f * (float) Math.sin(phase * Math.PI * 2.0);
+
+            // Eyes sit roughly around upper-middle center of the robot artwork
+            float cx = w * 0.50f;
+            float eyeY = h * 0.275f;
+            float eyeOffsetX = w * 0.046f;
+            float eyeRadius = dp(getContext(), 14) + wave * dp(getContext(), 5);
+
+            drawGlowSpot(canvas, cx - eyeOffsetX, eyeY, eyeRadius,
+                    Color.argb((int) (45 + wave * 55), 56, 189, 248), eyeGlowPaint);
+            drawGlowSpot(canvas, cx + eyeOffsetX, eyeY, eyeRadius,
+                    Color.argb((int) (45 + wave * 55), 56, 189, 248), eyeGlowPaint);
+
+            // Chest core pulse around lower-middle center
+            float coreY = h * 0.58f;
+            float coreRadius = dp(getContext(), 22) + wave * dp(getContext(), 10);
+            drawGlowSpot(canvas, cx, coreY, coreRadius,
+                    Color.argb((int) (35 + wave * 55), 0, 230, 118), coreGlowPaint);
+
+            float ringRadius = coreRadius * (0.65f + 0.45f * wave);
+            canvas.drawCircle(cx, coreY, ringRadius, ringPaint);
+
+            // Horizontal radar scan line sweeping from top to bottom
+            float scanY = h * (0.14f + 0.72f * phase);
+            scanLinePaint.setShader(new LinearGradient(
+                    0f, scanY, w, scanY,
+                    new int[]{
+                            Color.TRANSPARENT,
+                            Color.argb(95, 56, 189, 248),
+                            Color.argb(120, 255, 213, 79),
+                            Color.argb(95, 56, 189, 248),
+                            Color.TRANSPARENT
+                    },
+                    null,
+                    Shader.TileMode.CLAMP
+            ));
+            canvas.drawLine(0f, scanY, w, scanY, scanLinePaint);
+        }
+
+        private void drawGlowSpot(Canvas canvas, float x, float y, float radius, int color, Paint paint) {
+            if (radius <= 0f) return;
+            paint.setShader(new RadialGradient(
+                    x, y, radius,
+                    new int[]{color, Color.TRANSPARENT},
+                    null,
+                    Shader.TileMode.CLAMP
+            ));
+            canvas.drawCircle(x, y, radius, paint);
+        }
     }
 
     /**
