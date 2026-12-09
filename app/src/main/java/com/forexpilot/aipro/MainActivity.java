@@ -209,7 +209,6 @@ public class MainActivity extends Activity {
     private final List<MultiTimeframeEngine.TimeframeResult> mtfResults = new ArrayList<>();
     private int mtfRequestIndex = 0;
 
-    // 5 live quotes displayed on Home in a vertical list
     private final String[] homeWatchPairs = {
             "EUR/USD", "GBP/USD", "USD/JPY", "XAU/USD", "NZD/USD"
     };
@@ -582,7 +581,7 @@ public class MainActivity extends Activity {
 
         for (int i = 0; i < homeWatchPairs.length; i++) {
             String pair = homeWatchPairs[i];
-            watchListBox.addView(createWatchListRow(pair), params(i == 0 ? 0 : 3));
+            watchListBox.addView(createWatchListRow(pair), params(i == 0 ? 0 : 2));
             if (i < homeWatchPairs.length - 1) {
                 watchListBox.addView(ForexPilotVisuals.createCardDivider(this));
             }
@@ -1150,10 +1149,9 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(8), dp(6), dp(8), dp(6));
+        row.setPadding(dp(8), dp(5), dp(8), dp(5));
         row.setBackgroundColor(Color.TRANSPARENT);
 
-        // Left column: pair name, badge, timeframe, H/L range
         LinearLayout leftCol = new LinearLayout(this);
         leftCol.setOrientation(LinearLayout.VERTICAL);
 
@@ -1183,7 +1181,6 @@ public class MainActivity extends Activity {
 
         row.addView(leftCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        // Middle/Right column: live price & % delta
         LinearLayout priceCol = new LinearLayout(this);
         priceCol.setOrientation(LinearLayout.VERTICAL);
         priceCol.setGravity(Gravity.END);
@@ -1199,7 +1196,6 @@ public class MainActivity extends Activity {
         priceColParams.rightMargin = dp(8);
         row.addView(priceCol, priceColParams);
 
-        // Far right: mini sparkline
         ForexPilotVisuals.SparklineView sparkline = new ForexPilotVisuals.SparklineView(this);
         row.addView(sparkline, new LinearLayout.LayoutParams(dp(50), dp(22)));
 
