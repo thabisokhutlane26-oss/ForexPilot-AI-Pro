@@ -30,21 +30,21 @@ import java.util.Locale;
 /**
  * ForexPilot AI PRO - Custom Visual & Animation Components for Android.
  * Draws accurate rounded-rectangle flags for EUR, GBP, USD, JPY, NZD,
- * a rich gold bullion bar emblem for XAU, and a fast looping
- * ForexPilot AI Robot background with energetic motion, breathing glow, and scan sweep.
+ * a rich gold bullion bar emblem for XAU, and a bright, fast-looping
+ * ForexPilot AI Robot background with energetic motion and scan sweep.
  */
 public final class ForexPilotVisuals {
 
-    // Reference Palette
-    public static final int COLOR_BG = Color.parseColor("#080D1A");
-    public static final int COLOR_CARD = Color.parseColor("#111A30");
-    public static final int COLOR_BORDER = Color.parseColor("#1E2D4A");
+    // Translucent Reference Palette so the robot background shines clearly
+    public static final int COLOR_BG = Color.parseColor("#B8080D1A");
+    public static final int COLOR_CARD = Color.parseColor("#B8111A30");
+    public static final int COLOR_BORDER = Color.parseColor("#382A4B7C");
     public static final int COLOR_GOLD = Color.parseColor("#F5B800");
     public static final int COLOR_CYAN = Color.parseColor("#00E5FF");
     public static final int COLOR_BUY = Color.parseColor("#00E676");
     public static final int COLOR_SELL = Color.parseColor("#FF3D00");
     public static final int COLOR_TEXT_PRIMARY = Color.parseColor("#F4F8FF");
-    public static final int COLOR_TEXT_MUTED = Color.parseColor("#8898B0");
+    public static final int COLOR_TEXT_MUTED = Color.parseColor("#9FB0C8");
 
     private ForexPilotVisuals() {
     }
@@ -145,7 +145,8 @@ public final class ForexPilotVisuals {
 
     public static FrameLayout wrapWithAiRobotBackdrop(Context context, View foregroundPage) {
         FrameLayout wrapper = new FrameLayout(context);
-        wrapper.setBackgroundColor(COLOR_BG);
+        // Keep wrapper transparent so AiRobotBackgroundView is clearly visible underneath
+        wrapper.setBackgroundColor(Color.TRANSPARENT);
 
         AiRobotBackgroundView robotBg = new AiRobotBackgroundView(context);
         wrapper.addView(robotBg, new FrameLayout.LayoutParams(
@@ -157,9 +158,9 @@ public final class ForexPilotVisuals {
     }
 
     /**
-     * Fast looping ForexPilot AI Robot background.
+     * Fast, bright looping ForexPilot AI Robot background.
      * Motion speed boosted to 0.08f (~2x faster drift and breathing cycles)
-     * and high-speed scanner sweep (0.35f progress per tick).
+     * with high-visibility robot rendering and rapid horizontal scan sweep.
      */
     public static class AiRobotBackgroundView extends View {
         private final Paint gridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -207,7 +208,7 @@ public final class ForexPilotVisuals {
 
             gridPaint.setStyle(Paint.Style.STROKE);
             gridPaint.setStrokeWidth(Math.max(1f, 0.8f * d));
-            gridPaint.setColor(Color.argb(22, 0, 229, 255));
+            gridPaint.setColor(Color.argb(24, 0, 229, 255));
 
             scanLinePaint.setStyle(Paint.Style.FILL);
 
@@ -215,18 +216,18 @@ public final class ForexPilotVisuals {
             robotStrokePaint.setStrokeWidth(Math.max(1.5f, 1.4f * d));
             robotStrokePaint.setStrokeCap(Paint.Cap.ROUND);
             robotStrokePaint.setStrokeJoin(Paint.Join.ROUND);
-            robotStrokePaint.setColor(Color.argb(56, 245, 184, 0));
+            robotStrokePaint.setColor(Color.argb(95, 245, 184, 0));
 
             robotFillPaint.setStyle(Paint.Style.FILL);
-            robotFillPaint.setColor(Color.argb(30, 17, 26, 48));
+            robotFillPaint.setColor(Color.argb(45, 17, 26, 48));
 
             eyePaint.setStyle(Paint.Style.FILL);
-            eyePaint.setColor(Color.argb(115, 0, 229, 255));
+            eyePaint.setColor(Color.argb(165, 0, 229, 255));
 
             wavePaint.setStyle(Paint.Style.STROKE);
             wavePaint.setStrokeWidth(Math.max(1.5f, 1.3f * d));
             wavePaint.setStrokeCap(Paint.Cap.ROUND);
-            wavePaint.setColor(Color.argb(46, 0, 230, 118));
+            wavePaint.setColor(Color.argb(72, 0, 230, 118));
         }
 
         @Override
@@ -253,26 +254,30 @@ public final class ForexPilotVisuals {
 
             float d = getResources().getDisplayMetrics().density;
 
+            // Clean dark base without heavy blue wash
+            canvas.drawColor(Color.parseColor("#070B14"));
+
             if (robotBitmap != null && !robotBitmap.isRecycled()) {
                 float bw = robotBitmap.getWidth();
                 float bh = robotBitmap.getHeight();
                 if (bw > 0f && bh > 0f) {
                     float baseScale = Math.max(w / bw, h / bh);
-                    float breathScale = 1.04f + 0.028f * (float) Math.sin(phase * 1.2f);
+                    float breathScale = 1.03f + 0.025f * (float) Math.sin(phase * 1.2f);
                     float scale = baseScale * breathScale;
 
                     float scaledW = bw * scale;
                     float scaledH = bh * scale;
 
-                    float driftX = (float) Math.sin(phase * 0.9f) * (14f * d);
-                    float driftY = (float) Math.cos(phase * 1.1f) * (11f * d);
+                    float driftX = (float) Math.sin(phase * 0.9f) * (12f * d);
+                    float driftY = (float) Math.cos(phase * 1.1f) * (10f * d);
 
                     float left = (w - scaledW) * 0.5f + driftX;
                     float top = (h - scaledH) * 0.5f + driftY;
                     drawRect.set(left, top, left + scaledW, top + scaledH);
 
-                    int alpha = (int) (80 + 16 * (float) Math.sin(phase * 1.4f));
-                    bitmapPaint.setAlpha(Math.max(45, Math.min(120, alpha)));
+                    // Bright, clear robot visibility
+                    int alpha = (int) (175 + 20 * (float) Math.sin(phase * 1.4f));
+                    bitmapPaint.setAlpha(Math.max(145, Math.min(210, alpha)));
                     canvas.drawBitmap(robotBitmap, null, drawRect, bitmapPaint);
                 }
             } else {
@@ -294,9 +299,9 @@ public final class ForexPilotVisuals {
             RadialGradient aura = new RadialGradient(
                     glowCx, glowCy, auraRadius,
                     new int[]{
-                            Color.argb(32, 0, 229, 255),
-                            Color.argb(20, 245, 184, 0),
-                            Color.argb(0, 8, 13, 26)
+                            Color.argb(38, 0, 229, 255),
+                            Color.argb(24, 245, 184, 0),
+                            Color.argb(0, 7, 11, 20)
                     },
                     new float[]{0f, 0.58f, 1f},
                     Shader.TileMode.CLAMP);
@@ -305,13 +310,13 @@ public final class ForexPilotVisuals {
 
             float loopProgress = (phase * 0.35f) % 1.0f;
             if (loopProgress < 0f) loopProgress += 1.0f;
-            float bandH = 32f * d;
+            float bandH = 34f * d;
             float scanY = -bandH + loopProgress * (h + bandH * 2f);
             LinearGradient scanGrad = new LinearGradient(
                     0f, scanY - bandH * 0.5f, 0f, scanY + bandH * 0.5f,
                     new int[]{
                             Color.argb(0, 0, 229, 255),
-                            Color.argb(38, 0, 229, 255),
+                            Color.argb(52, 0, 229, 255),
                             Color.argb(0, 0, 229, 255)
                     },
                     new float[]{0f, 0.5f, 1f},
