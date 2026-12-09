@@ -143,7 +143,8 @@ public class MainActivity extends Activity {
 
     // Latest AI Signal card on Home
     private TextView latestPairText, latestBadgeText, latestTfPillText;
-    private TextView latestEntryText, latestSlText, latestTpText;
+    private TextView latestEntryText, latestSlText, latestTpText, latestRrText;
+    private TextView latestStatusText;
     private TextView homeTradeStyleText, homeConfidenceText;
     private TextView homeReviewTimeText, homeStyleReasonText;
 
@@ -227,6 +228,7 @@ public class MainActivity extends Activity {
     private static class WatchCardRefs {
         TextView priceView;
         TextView changeView;
+        TextView rangeView;
         SparklineView sparklineView;
         LinearLayout cardView;
     }
@@ -474,14 +476,14 @@ public class MainActivity extends Activity {
         // ==================== 1. HOME SCREEN (FIXED, NO SCROLL) ====================
         LinearLayout heroBanner = new LinearLayout(this);
         heroBanner.setOrientation(LinearLayout.VERTICAL);
-        heroBanner.setPadding(dp(12), dp(9), dp(12), dp(9));
+        heroBanner.setPadding(dp(12), dp(8), dp(12), dp(8));
         heroBanner.setBackground(createRoundedBackground(BANNER_BG, GOLD, 14));
 
         heroBanner.addView(createText("AI POWERED SIGNALS", 15, WHITE, true));
         heroBanner.addView(createText("Trade with Confidence", 11, GOLD, true), params(1));
 
         dateText = createText("", 9, MUTED, false);
-        heroBanner.addView(dateText, params(2));
+        heroBanner.addView(dateText, params(1));
 
         nextMarketText = createText("SCANNER • READY", 10, MUTED, true);
         heroBanner.addView(nextMarketText, params(2));
@@ -492,7 +494,7 @@ public class MainActivity extends Activity {
         LinearLayout watchHeaderRow = new LinearLayout(this);
         watchHeaderRow.setOrientation(LinearLayout.HORIZONTAL);
         watchHeaderRow.setGravity(Gravity.CENTER_VERTICAL);
-        watchHeaderRow.setPadding(dp(2), dp(5), dp(2), dp(3));
+        watchHeaderRow.setPadding(dp(2), dp(5), dp(2), dp(2));
 
         TextView watchTitle = createText("Market Watch", 14, WHITE, true);
         watchHeaderRow.addView(watchTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -506,14 +508,14 @@ public class MainActivity extends Activity {
         watchHeaderRow.addView(livePricesLink);
         home.addView(watchHeaderRow);
 
-        // 2x2 Market Watch Grid (weighted vertical split)
+        // 2x2 Market Watch Grid (balanced weight so Latest AI Signal card has clear space)
         LinearLayout watchGridBox = new LinearLayout(this);
         watchGridBox.setOrientation(LinearLayout.VERTICAL);
 
         LinearLayout gridRow1 = new LinearLayout(this);
         gridRow1.setOrientation(LinearLayout.HORIZONTAL);
-        gridRow1.addView(createWatchCard(homeWatchPairs[0]), weightFillParams(0, 0, 0, dp(3)));
-        gridRow1.addView(createWatchCard(homeWatchPairs[1]), weightFillParams(0, 0, 0, dp(3)));
+        gridRow1.addView(createWatchCard(homeWatchPairs[0]), weightFillParams(0, 0, dp(3), dp(3)));
+        gridRow1.addView(createWatchCard(homeWatchPairs[1]), weightFillParams(dp(3), 0, 0, dp(3)));
 
         LinearLayout.LayoutParams row1Params = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
@@ -521,15 +523,15 @@ public class MainActivity extends Activity {
 
         LinearLayout gridRow2 = new LinearLayout(this);
         gridRow2.setOrientation(LinearLayout.HORIZONTAL);
-        gridRow2.addView(createWatchCard(homeWatchPairs[2]), weightFillParams(0, dp(3), 0, 0));
-        gridRow2.addView(createWatchCard(homeWatchPairs[3]), weightFillParams(0, dp(3), 0, 0));
+        gridRow2.addView(createWatchCard(homeWatchPairs[2]), weightFillParams(0, dp(3), dp(3), 0));
+        gridRow2.addView(createWatchCard(homeWatchPairs[3]), weightFillParams(dp(3), dp(3), 0, 0));
 
         LinearLayout.LayoutParams row2Params = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
         watchGridBox.addView(gridRow2, row2Params);
 
         LinearLayout.LayoutParams watchGridBoxParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 0.88f);
         watchGridBoxParams.topMargin = dp(2);
         home.addView(watchGridBox, watchGridBoxParams);
 
@@ -569,6 +571,14 @@ public class MainActivity extends Activity {
         badgeParams.leftMargin = dp(8);
         pairBadgeRow.addView(latestBadgeText, badgeParams);
 
+        latestRrText = createText("R:R --", 10, BLUE, true);
+        latestRrText.setPadding(dp(8), dp(2), dp(8), dp(2));
+        latestRrText.setBackground(createRoundedBackground(CARD, CARD_BORDER, 10));
+        LinearLayout.LayoutParams rrParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rrParams.leftMargin = dp(8);
+        pairBadgeRow.addView(latestRrText, rrParams);
+
         latestSignalCard.addView(pairBadgeRow, params(4));
 
         LinearLayout levelsInlineRow = new LinearLayout(this);
@@ -591,8 +601,11 @@ public class MainActivity extends Activity {
         levelsInlineRow.addView(latestTpText, tpParams);
         latestSignalCard.addView(levelsInlineRow, params(4));
 
+        latestStatusText = createText("STATUS • AWAITING MTF CONFIRMATION", 10, YELLOW, true);
+        latestSignalCard.addView(latestStatusText, params(4));
+
         homeTradeStyleText = createText("TRADE STYLE • WAIT", 11, YELLOW, true);
-        latestSignalCard.addView(homeTradeStyleText, params(4));
+        latestSignalCard.addView(homeTradeStyleText, params(2));
 
         homeConfidenceText = createText("CONFIDENCE • --", 10, MUTED, true);
         latestSignalCard.addView(homeConfidenceText, params(1));
@@ -1016,11 +1029,22 @@ public class MainActivity extends Activity {
         card.setPadding(dp(10), dp(7), dp(10), dp(7));
         card.setBackground(createRoundedBackground(CARD, CARD_BORDER, 12));
 
+        LinearLayout topRow = new LinearLayout(this);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
+
         TextView pairLabel = createText(pair, 12, WHITE, true);
-        card.addView(pairLabel);
+        topRow.addView(pairLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView tfTag = createText(selectedTimeframe, 9, MUTED, true);
+        topRow.addView(tfTag);
+        card.addView(topRow);
 
         TextView priceView = createText("--", 15, WHITE, true);
         card.addView(priceView, params(2));
+
+        TextView rangeView = createText("H/L --", 9, MUTED, false);
+        card.addView(rangeView, params(1));
 
         LinearLayout bottomRow = new LinearLayout(this);
         bottomRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1050,6 +1074,7 @@ public class MainActivity extends Activity {
         WatchCardRefs refs = new WatchCardRefs();
         refs.priceView = priceView;
         refs.changeView = changeView;
+        refs.rangeView = rangeView;
         refs.sparklineView = sparkline;
         refs.cardView = card;
         watchCardMap.put(pair, refs);
@@ -1135,6 +1160,28 @@ public class MainActivity extends Activity {
             refs.changeView.setText((positive ? "▲ +" : "▼ ") + pctText);
             refs.changeView.setTextColor(positive ? GREEN : RED);
 
+            if (refs.rangeView != null) {
+                double high = last.getHigh();
+                double low = last.getLow();
+                int windowStart = Math.max(0, candles.size() - 12);
+                for (int i = windowStart; i < candles.size(); i++) {
+                    Candle c = candles.get(i);
+                    if (c != null) {
+                        if (isFinite(c.getHigh()) && (!isFinite(high) || c.getHigh() > high)) {
+                            high = c.getHigh();
+                        }
+                        if (isFinite(c.getLow()) && (!isFinite(low) || c.getLow() < low)) {
+                            low = c.getLow();
+                        }
+                    }
+                }
+                if (isFinite(high) && isFinite(low)) {
+                    refs.rangeView.setText("H " + formatPrice(pair, high) + " • L " + formatPrice(pair, low));
+                } else {
+                    refs.rangeView.setText("H/L --");
+                }
+            }
+
             List<Double> closes = new ArrayList<>();
             int start = Math.max(0, candles.size() - 20);
             for (int i = start; i < candles.size(); i++) {
@@ -1209,9 +1256,14 @@ public class MainActivity extends Activity {
                 latestBadgeText.setText("WAIT");
                 latestBadgeText.setBackground(createRoundedBackground(YELLOW, 0, 10));
             }
+            if (latestRrText != null) latestRrText.setText("R:R --");
             if (latestEntryText != null) latestEntryText.setText("Entry: --");
             if (latestSlText != null) latestSlText.setText("SL: --");
             if (latestTpText != null) latestTpText.setText("TP: --");
+            if (latestStatusText != null) {
+                latestStatusText.setText("STATUS • AWAITING SIGNAL SCAN");
+                latestStatusText.setTextColor(MUTED);
+            }
             return;
         }
 
@@ -1237,6 +1289,38 @@ public class MainActivity extends Activity {
         if (latestTpText != null) {
             latestTpText.setText("TP: " + (isFinite(active.getTakeProfit1()) && active.getTakeProfit1() > 0
                     ? formatPrice(active.getSymbol(), active.getTakeProfit1()) : "--"));
+        }
+
+        if (latestRrText != null) {
+            double entry = active.getEntry();
+            double sl = active.getStopLoss();
+            double tp1 = active.getTakeProfit1();
+            double risk = Math.abs(entry - sl);
+            double reward = Math.abs(tp1 - entry);
+            if ((isBuy || isSell) && isFinite(risk) && risk > 0.0 && isFinite(reward) && reward > 0.0) {
+                latestRrText.setText(String.format(Locale.US, "R:R 1:%.1f", reward / risk));
+            } else {
+                latestRrText.setText("R:R --");
+            }
+        }
+
+        if (latestStatusText != null) {
+            boolean isConfirmed = latestConfirmedSignal != null
+                    && latestConfirmedSignal.getSymbol().equals(active.getSymbol())
+                    && latestConfirmedSignal.getTimeframe().equals(active.getTimeframe())
+                    && latestConfirmedSignal.getDirection() == active.getDirection();
+
+            if (mtfScanning) {
+                latestStatusText.setText("STATUS • SCANNING TIMEFRAMES ("
+                        + Math.min(mtfRequestIndex + 1, timeframes.length) + "/" + timeframes.length + ")");
+                latestStatusText.setTextColor(YELLOW);
+            } else if (isConfirmed) {
+                latestStatusText.setText("STATUS • MTF CONFIRMED");
+                latestStatusText.setTextColor(GREEN);
+            } else {
+                latestStatusText.setText("STATUS • PREVIEW (AWAITING MTF ALIGNMENT)");
+                latestStatusText.setTextColor(YELLOW);
+            }
         }
     }
 
@@ -2042,6 +2126,7 @@ public class MainActivity extends Activity {
             mtfConfluenceText.setText("MTF CONFLUENCE • SCANNING 1/" + timeframes.length);
             mtfConfluenceText.setTextColor(YELLOW);
         }
+        syncLatestSignalCard();
 
         requestNextMtfTimeframe(market, activeGeneration);
     }
@@ -2063,6 +2148,7 @@ public class MainActivity extends Activity {
             mtfConfluenceText.setText("MTF CONFLUENCE • SCANNING "
                     + (mtfRequestIndex + 1) + "/" + timeframes.length + " • " + timeframe);
         }
+        syncLatestSignalCard();
 
         marketDataProvider.requestCandles(market, timeframe, new MarketDataManager.MarketDataCallback() {
             @Override
@@ -2402,10 +2488,6 @@ public class MainActivity extends Activity {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         p.setMargins(dp(3), 0, dp(3), 0);
         return p;
-    }
-
-    private LinearLayout.LayoutParams weightFillParams(int topMargin, int bottomMargin) {
-        return weightFillParams(topMargin, 0, bottomMargin, 0);
     }
 
     private LinearLayout.LayoutParams weightFillParams(int leftMargin, int topMargin, int rightMargin, int bottomMargin) {
