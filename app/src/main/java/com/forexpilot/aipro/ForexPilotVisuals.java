@@ -1,4 +1,5 @@
-package com.forexpilot.aipro; 
+
+package com.forexpilot.aipro;
 
 import android.animation.AnimatorSet;
 import android.animation.ObjectAnimator;
@@ -29,7 +30,6 @@ import java.util.List;
 
 public final class ForexPilotVisuals {
 
-    // Signal & chart status colors
     public static final int COLOR_BUY = Color.parseColor("#00C853");
     public static final int COLOR_SELL = Color.parseColor("#FF1744");
     public static final int COLOR_ACTIVE = Color.parseColor("#2979FF");
@@ -47,12 +47,8 @@ public final class ForexPilotVisuals {
     };
 
     private ForexPilotVisuals() {
-        // Utility class
     }
 
-    /**
-     * Gentle breathing scale/alpha loop for the scan CTA button.
-     */
     public static void startScanButtonBreath(final View scanButton) {
         if (scanButton == null) return;
 
@@ -62,11 +58,14 @@ public final class ForexPilotVisuals {
             scanButton.setScaleY(1.0f);
             scanButton.setAlpha(1.0f);
 
-            ObjectAnimator scaleX = ObjectAnimator.ofFloat(scanButton, View.SCALE_X, 1.0f, 1.04f);
-            ObjectAnimator scaleY = ObjectAnimator.ofFloat(scanButton, View.SCALE_Y, 1.0f, 1.04f);
-            ObjectAnimator alpha = ObjectAnimator.ofFloat(scanButton, View.ALPHA, 1.0f, 0.88f);
+            ObjectAnimator scaleX = ObjectAnimator.ofFloat(
+                    scanButton, View.SCALE_X, 1.0f, 1.04f);
+            ObjectAnimator scaleY = ObjectAnimator.ofFloat(
+                    scanButton, View.SCALE_Y, 1.0f, 1.04f);
+            ObjectAnimator alpha = ObjectAnimator.ofFloat(
+                    scanButton, View.ALPHA, 1.0f, 0.88f);
 
-            ObjectAnimator[] animators = new ObjectAnimator[]{scaleX, scaleY, alpha};
+            ObjectAnimator[] animators = {scaleX, scaleY, alpha};
             for (ObjectAnimator anim : animators) {
                 anim.setDuration(1100L);
                 anim.setRepeatCount(ValueAnimator.INFINITE);
@@ -79,15 +78,14 @@ public final class ForexPilotVisuals {
         });
     }
 
-    /**
-     * One-shot pulse animation for highlighting views on interaction or signal updates.
-     */
     public static void pulseView(final View target) {
         if (target == null) return;
 
         runOnUiThread(target, () -> {
-            ObjectAnimator scaleX = ObjectAnimator.ofFloat(target, View.SCALE_X, 1.0f, 1.08f, 1.0f);
-            ObjectAnimator scaleY = ObjectAnimator.ofFloat(target, View.SCALE_Y, 1.0f, 1.08f, 1.0f);
+            ObjectAnimator scaleX = ObjectAnimator.ofFloat(
+                    target, View.SCALE_X, 1.0f, 1.08f, 1.0f);
+            ObjectAnimator scaleY = ObjectAnimator.ofFloat(
+                    target, View.SCALE_Y, 1.0f, 1.08f, 1.0f);
             scaleX.setDuration(260L);
             scaleY.setDuration(260L);
 
@@ -97,9 +95,6 @@ public final class ForexPilotVisuals {
         });
     }
 
-    /**
-     * Creates a compact pill badge showing multi-timeframe (MTF) scan progress.
-     */
     public static TextView createMtfProgressBadge(Context context) {
         TextView badge = new TextView(context);
         badge.setText("MTF 0/0");
@@ -120,19 +115,24 @@ public final class ForexPilotVisuals {
         return badge;
     }
 
-    /**
-     * Updates an existing MTF progress badge with completed/total timeframe counts.
-     */
-    public static void updateMtfProgressBadge(final TextView badge, final int completed, final int total) {
+    // Original three-argument method retained for existing callers.
+    public static void updateMtfProgressBadge(
+            final TextView badge,
+            final int completed,
+            final int total) {
+
         if (badge == null) return;
 
         runOnUiThread(badge, () -> {
             int safeTotal = Math.max(0, total);
             int safeDone = Math.max(0, Math.min(completed, safeTotal));
+
             badge.setText("MTF " + safeDone + "/" + safeTotal);
 
             if (badge.getBackground() instanceof GradientDrawable) {
-                GradientDrawable bg = (GradientDrawable) badge.getBackground().mutate();
+                GradientDrawable bg =
+                        (GradientDrawable) badge.getBackground().mutate();
+
                 if (safeTotal > 0 && safeDone == safeTotal) {
                     bg.setColor(COLOR_BUY);
                 } else if (safeDone > 0) {
@@ -144,15 +144,59 @@ public final class ForexPilotVisuals {
         });
     }
 
-    /**
-     * Creates a thin horizontal divider line for cards and panels.
-     */
+    // Six-argument overload used by MainActivity.syncLatestSignalCard().
+    public static void updateMtfProgressBadge(
+            final Context context,
+            final TextView badge,
+            final int completed,
+            final int total,
+            final boolean scanning,
+            final boolean confirmed) {
+
+        if (badge == null) return;
+
+        runOnUiThread(badge, () -> {
+            int safeTotal = Math.max(0, total);
+            int safeDone = Math.max(0, Math.min(completed, safeTotal));
+
+            String state;
+            int color;
+
+            if (confirmed) {
+                state = "MTF CONFIRMED";
+                color = COLOR_BUY;
+            } else if (scanning) {
+                state = "MTF SCANNING";
+                color = COLOR_ACTIVE;
+            } else if (safeDone > 0) {
+                state = "MTF ALIGNING";
+                color = COLOR_ACTIVE;
+            } else {
+                state = "MTF WAITING";
+                color = COLOR_NEUTRAL;
+            }
+
+            badge.setText(state + " " + safeDone + "/" + safeTotal);
+            badge.setTextColor(Color.WHITE);
+            badge.setContentDescription(
+                    state + ", " + safeDone + " of " + safeTotal
+                            + " timeframes completed");
+
+            if (badge.getBackground() instanceof GradientDrawable) {
+                GradientDrawable bg =
+                        (GradientDrawable) badge.getBackground().mutate();
+                bg.setColor(color);
+            }
+        });
+    }
+
     public static View createCardDivider(Context context) {
         View divider = new View(context);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 Math.max(1, dp(context, 1))
         );
+
         int marginV = dp(context, 6);
         params.setMargins(0, marginV, 0, marginV);
         divider.setLayoutParams(params);
@@ -160,9 +204,6 @@ public final class ForexPilotVisuals {
         return divider;
     }
 
-    /**
-     * Creates a styled card container with dark background and rounded corners.
-     */
     public static LinearLayout createCardContainer(Context context) {
         LinearLayout card = new LinearLayout(context);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -179,11 +220,9 @@ public final class ForexPilotVisuals {
         return card;
     }
 
-    /**
-     * Wraps a content view with the AI robot backdrop. Uses an uploaded drawable
-     * if present in res/drawable, otherwise renders the animated Canvas robot backdrop.
-     */
-    public static FrameLayout wrapWithAiRobotBackdrop(Context context, View contentView) {
+    public static FrameLayout wrapWithAiRobotBackdrop(
+            Context context, View contentView) {
+
         FrameLayout container = new FrameLayout(context);
         container.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -191,12 +230,14 @@ public final class ForexPilotVisuals {
         ));
         container.setBackgroundColor(Color.parseColor("#0B0F17"));
 
-        FrameLayout.LayoutParams matchParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-        );
+        FrameLayout.LayoutParams matchParams =
+                new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                );
 
         Drawable uploadedRobot = findUploadedRobotDrawable(context);
+
         if (uploadedRobot != null) {
             ImageView imageBackdrop = new ImageView(context);
             imageBackdrop.setLayoutParams(matchParams);
@@ -205,7 +246,8 @@ public final class ForexPilotVisuals {
             imageBackdrop.setAlpha(0.32f);
             container.addView(imageBackdrop);
         } else {
-            RobotBackgroundView canvasBackdrop = new RobotBackgroundView(context);
+            RobotBackgroundView canvasBackdrop =
+                    new RobotBackgroundView(context);
             canvasBackdrop.setLayoutParams(matchParams);
             container.addView(canvasBackdrop);
         }
@@ -214,14 +256,18 @@ public final class ForexPilotVisuals {
             if (contentView.getParent() instanceof ViewGroup) {
                 ((ViewGroup) contentView.getParent()).removeView(contentView);
             }
-            ViewGroup.LayoutParams existing = contentView.getLayoutParams();
+
+            ViewGroup.LayoutParams existing =
+                    contentView.getLayoutParams();
+
             if (existing != null) {
                 container.addView(contentView, existing);
             } else {
-                container.addView(contentView, new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                ));
+                container.addView(contentView,
+                        new FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                        ));
             }
         }
 
@@ -230,16 +276,22 @@ public final class ForexPilotVisuals {
 
     private static Drawable findUploadedRobotDrawable(Context context) {
         if (context == null) return null;
+
         String pkg = context.getPackageName();
+
         for (String name : ROBOT_DRAWABLE_CANDIDATES) {
-            int resId = context.getResources().getIdentifier(name, "drawable", pkg);
+            int resId = context.getResources().getIdentifier(
+                    name, "drawable", pkg);
+
             if (resId != 0) {
-                Drawable drawable = context.getResources().getDrawable(resId, context.getTheme());
-                if (drawable != null) {
-                    return drawable;
-                }
+                Drawable drawable =
+                        context.getResources().getDrawable(
+                                resId, context.getTheme());
+
+                if (drawable != null) return drawable;
             }
         }
+
         return null;
     }
 
@@ -252,13 +304,11 @@ public final class ForexPilotVisuals {
     }
 
     public static int dp(Context context, int value) {
-        float density = context.getResources().getDisplayMetrics().density;
+        float density =
+                context.getResources().getDisplayMetrics().density;
         return Math.round(value * density);
     }
 
-    /**
-     * Pill badge displaying a currency pair and optional directional tint.
-     */
     public static final class FlagPairBadge extends LinearLayout {
         private final TextView pairText;
         private final TextView sideText;
@@ -289,10 +339,12 @@ public final class ForexPilotVisuals {
             sideText.setTextSize(10f);
             sideText.setSingleLine(true);
             sideText.setVisibility(View.GONE);
-            LinearLayout.LayoutParams sideParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-            );
+
+            LinearLayout.LayoutParams sideParams =
+                    new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                    );
             sideParams.setMarginStart(dp(context, 6));
             sideText.setLayoutParams(sideParams);
             addView(sideText);
@@ -305,8 +357,11 @@ public final class ForexPilotVisuals {
         }
 
         public void setPair(String baseCurrency, String quoteCurrency) {
-            String base = baseCurrency == null ? "" : baseCurrency.trim().toUpperCase();
-            String quote = quoteCurrency == null ? "" : quoteCurrency.trim().toUpperCase();
+            String base = baseCurrency == null
+                    ? "" : baseCurrency.trim().toUpperCase();
+            String quote = quoteCurrency == null
+                    ? "" : quoteCurrency.trim().toUpperCase();
+
             if (!base.isEmpty() && !quote.isEmpty()) {
                 pairText.setText(base + "/" + quote);
             } else {
@@ -319,13 +374,16 @@ public final class ForexPilotVisuals {
                 sideText.setVisibility(View.GONE);
                 return;
             }
+
             String normalized = direction.trim().toUpperCase();
             sideText.setText(normalized);
             sideText.setVisibility(View.VISIBLE);
 
-            if (normalized.contains("BUY") || normalized.contains("LONG")) {
+            if (normalized.contains("BUY")
+                    || normalized.contains("LONG")) {
                 sideText.setTextColor(COLOR_BUY);
-            } else if (normalized.contains("SELL") || normalized.contains("SHORT")) {
+            } else if (normalized.contains("SELL")
+                    || normalized.contains("SHORT")) {
                 sideText.setTextColor(COLOR_SELL);
             } else {
                 sideText.setTextColor(COLOR_ACTIVE);
@@ -338,12 +396,11 @@ public final class ForexPilotVisuals {
         }
     }
 
-    /**
-     * Compact line sparkline view for price action and signal trends.
-     */
     public static final class SparklineView extends View {
-        private final Paint linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint linePaint =
+                new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fillPaint =
+                new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path linePath = new Path();
         private final Path fillPath = new Path();
         private final List<Float> values = new ArrayList<>();
@@ -369,23 +426,35 @@ public final class ForexPilotVisuals {
         public void setLineColor(int color) {
             this.lineColor = color;
             linePaint.setColor(color);
-            int fillColor = Color.argb(38, Color.red(color), Color.green(color), Color.blue(color));
+
+            int fillColor = Color.argb(
+                    38,
+                    Color.red(color),
+                    Color.green(color),
+                    Color.blue(color)
+            );
+
             fillPaint.setColor(fillColor);
             invalidate();
         }
 
         public void setValues(List<Float> newValues) {
             values.clear();
+
             if (newValues != null) {
                 for (Float v : newValues) {
-                    if (v != null && !Float.isNaN(v) && !Float.isInfinite(v)) {
+                    if (v != null
+                            && !Float.isNaN(v)
+                            && !Float.isInfinite(v)) {
                         values.add(v);
                     }
                 }
             }
+
             if (values.size() >= 2) {
                 float first = values.get(0);
                 float last = values.get(values.size() - 1);
+
                 if (last > first) {
                     setLineColor(COLOR_BUY);
                 } else if (last < first) {
@@ -394,31 +463,38 @@ public final class ForexPilotVisuals {
                     setLineColor(COLOR_ACTIVE);
                 }
             }
+
             invalidate();
         }
 
         public void setValues(float[] newValues) {
             List<Float> list = new ArrayList<>();
+
             if (newValues != null) {
                 for (float v : newValues) {
                     list.add(v);
                 }
             }
+
             setValues(list);
         }
 
         public void addValue(float value) {
             if (Float.isNaN(value) || Float.isInfinite(value)) return;
+
             values.add(value);
+
             if (values.size() > 60) {
                 values.remove(0);
             }
+
             invalidate();
         }
 
         @Override
         protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
+
             if (values.size() < 2) return;
 
             int w = getWidth();
@@ -430,19 +506,20 @@ public final class ForexPilotVisuals {
 
             float min = Float.MAX_VALUE;
             float max = -Float.MAX_VALUE;
+
             for (float v : values) {
                 if (v < min) min = v;
                 if (v > max) max = v;
             }
+
             float span = max - min;
-            if (span == 0f) {
-                span = 1f;
-            }
+            if (span == 0f) span = 1f;
 
             linePath.reset();
             fillPath.reset();
 
             int count = values.size();
+
             for (int i = 0; i < count; i++) {
                 float x = (i / (float) (count - 1)) * w;
                 float normY = (values.get(i) - min) / span;
@@ -466,14 +543,15 @@ public final class ForexPilotVisuals {
         }
     }
 
-    /**
-     * Custom animated robot & market-grid background view.
-     */
     public static final class RobotBackgroundView extends View {
-        private final Paint gridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint botStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint botGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint wavePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint gridPaint =
+                new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint botStrokePaint =
+                new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint botGlowPaint =
+                new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint wavePaint =
+                new Paint(Paint.ANTI_ALIAS_FLAG);
 
         private final RectF headRect = new RectF();
         private final RectF leftEyeRect = new RectF();
@@ -504,24 +582,30 @@ public final class ForexPilotVisuals {
 
             wavePaint.setStyle(Paint.Style.STROKE);
             wavePaint.setStrokeWidth(2.6f);
-            wavePaint.setPathEffect(new DashPathEffect(new float[]{14f, 10f}, 0f));
+            wavePaint.setPathEffect(
+                    new DashPathEffect(new float[]{14f, 10f}, 0f));
         }
 
         private void startAnimationLoop() {
-            loopAnimator = ValueAnimator.ofFloat(0f, (float) (Math.PI * 2));
+            loopAnimator = ValueAnimator.ofFloat(
+                    0f, (float) (Math.PI * 2));
+
             loopAnimator.setDuration(3200L);
             loopAnimator.setRepeatCount(ValueAnimator.INFINITE);
             loopAnimator.setRepeatMode(ValueAnimator.RESTART);
+
             loopAnimator.addUpdateListener(animation -> {
                 phase = (float) animation.getAnimatedValue();
                 invalidate();
             });
+
             loopAnimator.start();
         }
 
         @Override
         protected void onAttachedToWindow() {
             super.onAttachedToWindow();
+
             if (loopAnimator != null && !loopAnimator.isStarted()) {
                 loopAnimator.start();
             }
@@ -532,12 +616,14 @@ public final class ForexPilotVisuals {
             if (loopAnimator != null) {
                 loopAnimator.cancel();
             }
+
             super.onDetachedFromWindow();
         }
 
         @Override
         protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
+
             int w = getWidth();
             int h = getHeight();
             if (w <= 0 || h <= 0) return;
@@ -549,9 +635,11 @@ public final class ForexPilotVisuals {
 
         private void drawGrid(Canvas canvas, int w, int h) {
             float step = Math.max(48f, w / 8f);
+
             for (float x = 0; x <= w; x += step) {
                 canvas.drawLine(x, 0f, x, h, gridPaint);
             }
+
             for (float y = 0; y <= h; y += step) {
                 canvas.drawLine(0f, y, w, y, gridPaint);
             }
@@ -559,6 +647,7 @@ public final class ForexPilotVisuals {
 
         private void drawSignalWave(Canvas canvas, int w, int h) {
             wavePath.reset();
+
             float midY = h * 0.68f;
             float amp = Math.min(w, h) * 0.06f;
 
@@ -570,50 +659,106 @@ public final class ForexPilotVisuals {
             ));
 
             for (int x = 0; x <= w; x += 16) {
-                float norm = (x / (float) Math.max(1, w)) * 6.2831853f;
-                float y = midY + (float) Math.sin(norm * 2f + phase) * amp;
+                float norm =
+                        (x / (float) Math.max(1, w)) * 6.2831853f;
+                float y = midY
+                        + (float) Math.sin(norm * 2f + phase) * amp;
+
                 if (x == 0) {
                     wavePath.moveTo(x, y);
                 } else {
                     wavePath.lineTo(x, y);
                 }
             }
+
             canvas.drawPath(wavePath, wavePaint);
         }
 
         private void drawRobot(Canvas canvas, int w, int h) {
             float cx = w * 0.5f;
-            float bobOffset = (float) Math.sin(phase) * dp(getContext(), 6);
+            float bobOffset =
+                    (float) Math.sin(phase) * dp(getContext(), 6);
             float cy = h * 0.34f + bobOffset;
 
             float headW = Math.min(w, h) * 0.24f;
             float headH = headW * 0.72f;
 
-            // Antenna
-            float antennaTopY = cy - headH * 0.5f - dp(getContext(), 18);
-            canvas.drawLine(cx, cy - headH * 0.5f, cx, antennaTopY, botStrokePaint);
-            canvas.drawCircle(cx, antennaTopY, dp(getContext(), 5), botGlowPaint);
+            float antennaTopY =
+                    cy - headH * 0.5f - dp(getContext(), 18);
 
-            // Head
-            headRect.set(cx - headW * 0.5f, cy - headH * 0.5f, cx + headW * 0.5f, cy + headH * 0.5f);
-            canvas.drawRoundRect(headRect, dp(getContext(), 14), dp(getContext(), 14), botStrokePaint);
+            canvas.drawLine(
+                    cx, cy - headH * 0.5f,
+                    cx, antennaTopY,
+                    botStrokePaint
+            );
 
-            // Eyes
+            canvas.drawCircle(
+                    cx, antennaTopY,
+                    dp(getContext(), 5),
+                    botGlowPaint
+            );
+
+            headRect.set(
+                    cx - headW * 0.5f,
+                    cy - headH * 0.5f,
+                    cx + headW * 0.5f,
+                    cy + headH * 0.5f
+            );
+
+            canvas.drawRoundRect(
+                    headRect,
+                    dp(getContext(), 14),
+                    dp(getContext(), 14),
+                    botStrokePaint
+            );
+
             float eyeW = headW * 0.18f;
             float eyeH = headH * 0.20f;
             float eyeY = cy - eyeH * 0.5f;
-            leftEyeRect.set(cx - headW * 0.28f - eyeW * 0.5f, eyeY, cx - headW * 0.28f + eyeW * 0.5f, eyeY + eyeH);
-            rightEyeRect.set(cx + headW * 0.28f - eyeW * 0.5f, eyeY, cx + headW * 0.28f + eyeW * 0.5f, eyeY + eyeH);
-            canvas.drawRoundRect(leftEyeRect, 6f, 6f, botGlowPaint);
-            canvas.drawRoundRect(rightEyeRect, 6f, 6f, botGlowPaint);
 
-            // Torso / chest panel
+            leftEyeRect.set(
+                    cx - headW * 0.28f - eyeW * 0.5f,
+                    eyeY,
+                    cx - headW * 0.28f + eyeW * 0.5f,
+                    eyeY + eyeH
+            );
+
+            rightEyeRect.set(
+                    cx + headW * 0.28f - eyeW * 0.5f,
+                    eyeY,
+                    cx + headW * 0.28f + eyeW * 0.5f,
+                    eyeY + eyeH
+            );
+
+            canvas.drawRoundRect(
+                    leftEyeRect, 6f, 6f, botGlowPaint);
+            canvas.drawRoundRect(
+                    rightEyeRect, 6f, 6f, botGlowPaint);
+
             float bodyW = headW * 0.82f;
             float bodyH = headH * 0.65f;
             float bodyTop = headRect.bottom + dp(getContext(), 10);
-            bodyRect.set(cx - bodyW * 0.5f, bodyTop, cx + bodyW * 0.5f, bodyTop + bodyH);
-            canvas.drawRoundRect(bodyRect, dp(getContext(), 10), dp(getContext(), 10), botStrokePaint);
-            canvas.drawCircle(cx, bodyRect.centerY(), dp(getContext(), 6), botGlowPaint);
+
+            bodyRect.set(
+                    cx - bodyW * 0.5f,
+                    bodyTop,
+                    cx + bodyW * 0.5f,
+                    bodyTop + bodyH
+            );
+
+            canvas.drawRoundRect(
+                    bodyRect,
+                    dp(getContext(), 10),
+                    dp(getContext(), 10),
+                    botStrokePaint
+            );
+
+            canvas.drawCircle(
+                    cx,
+                    bodyRect.centerY(),
+                    dp(getContext(), 6),
+                    botGlowPaint
+            );
         }
     }
 }
