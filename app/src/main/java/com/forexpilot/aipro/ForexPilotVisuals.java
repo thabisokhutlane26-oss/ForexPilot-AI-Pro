@@ -44,6 +44,7 @@ public final class ForexPilotVisuals {
     public static final int COLOR_ROBOT_ACCENT = Color.parseColor("#00E676");
 
     private static final String[] ROBOT_DRAWABLE_CANDIDATES = {
+            "forexpilot_ai_robot",
             "robot_backdrop",
             "ai_robot",
             "forex_robot",
