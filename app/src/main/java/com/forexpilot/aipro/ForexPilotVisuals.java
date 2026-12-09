@@ -2,6 +2,8 @@ package com.forexpilot.aipro;
 
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
@@ -28,7 +30,8 @@ import java.util.Locale;
 /**
  * ForexPilot AI PRO - Custom Visual & Animation Components for Android.
  * Draws accurate rounded-rectangle flags for EUR, GBP, USD, JPY, NZD,
- * and a rich gold bullion bar emblem for XAU.
+ * a rich gold bullion bar emblem for XAU, and a fast looping
+ * AE Robot background with energetic motion, breathing glow, and scan sweep.
  */
 public final class ForexPilotVisuals {
 
@@ -47,6 +50,9 @@ public final class ForexPilotVisuals {
     }
 
     public static int dp(Context context, float value) {
+        if (context == null) {
+            return (int) value;
+        }
         return (int) (value * context.getResources().getDisplayMetrics().density + 0.5f);
     }
 
@@ -96,7 +102,7 @@ public final class ForexPilotVisuals {
         badge.setTextSize(10f);
         badge.setTextColor(COLOR_CYAN);
         badge.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        badge.setPadding(dp(context, 8), dp(context, 2), dp(context, 8), dp(context, 2));
+        badge.setPadding(dp(context, 8f), dp(context, 2f), dp(context, 8f), dp(context, 2f));
         badge.setBackground(createSurfaceDrawable(context, COLOR_CARD, COLOR_CYAN, 1, 10f));
         return badge;
     }
@@ -130,9 +136,9 @@ public final class ForexPilotVisuals {
         View divider = new View(context);
         divider.setBackgroundColor(COLOR_BORDER);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(context, 1)));
-        params.topMargin = dp(context, 5);
-        params.bottomMargin = dp(context, 3);
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(context, 1f)));
+        params.topMargin = dp(context, 5f);
+        params.bottomMargin = dp(context, 3f);
         divider.setLayoutParams(params);
         return divider;
     }
@@ -150,15 +156,24 @@ public final class ForexPilotVisuals {
         return wrapper;
     }
 
+    /**
+     * Fast looping AE Robot background.
+     * Motion speed boosted to 0.08f (~2x faster drift and breathing cycles)
+     * and high-speed scanner sweep (0.35f progress per tick).
+     */
     public static class AiRobotBackgroundView extends View {
         private final Paint gridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint scanLinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint robotStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint robotFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint eyePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint wavePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path wavePath = new Path();
+        private final RectF drawRect = new RectF();
 
+        private Bitmap robotBitmap;
         private final Handler animHandler = new Handler(Looper.getMainLooper());
         private float phase = 0f;
         private boolean running = false;
@@ -167,12 +182,12 @@ public final class ForexPilotVisuals {
             @Override
             public void run() {
                 if (!running) return;
-                phase += 0.035f;
+                phase += 0.08f;
                 if (phase > (float) (Math.PI * 200.0)) {
                     phase = 0f;
                 }
                 invalidate();
-                animHandler.postDelayed(this, 33L);
+                animHandler.postDelayed(this, 28L);
             }
         };
 
@@ -180,26 +195,38 @@ public final class ForexPilotVisuals {
             super(context);
             float d = context.getResources().getDisplayMetrics().density;
 
+            int resId = context.getResources().getIdentifier(
+                    "ae_robot_bg", "drawable", context.getPackageName());
+            if (resId != 0) {
+                try {
+                    robotBitmap = BitmapFactory.decodeResource(context.getResources(), resId);
+                } catch (Exception ignored) {
+                    robotBitmap = null;
+                }
+            }
+
             gridPaint.setStyle(Paint.Style.STROKE);
             gridPaint.setStrokeWidth(Math.max(1f, 0.8f * d));
             gridPaint.setColor(Color.argb(22, 0, 229, 255));
+
+            scanLinePaint.setStyle(Paint.Style.FILL);
 
             robotStrokePaint.setStyle(Paint.Style.STROKE);
             robotStrokePaint.setStrokeWidth(Math.max(1.5f, 1.4f * d));
             robotStrokePaint.setStrokeCap(Paint.Cap.ROUND);
             robotStrokePaint.setStrokeJoin(Paint.Join.ROUND);
-            robotStrokePaint.setColor(Color.argb(46, 245, 184, 0));
+            robotStrokePaint.setColor(Color.argb(56, 245, 184, 0));
 
             robotFillPaint.setStyle(Paint.Style.FILL);
-            robotFillPaint.setColor(Color.argb(24, 17, 26, 48));
+            robotFillPaint.setColor(Color.argb(30, 17, 26, 48));
 
             eyePaint.setStyle(Paint.Style.FILL);
-            eyePaint.setColor(Color.argb(95, 0, 229, 255));
+            eyePaint.setColor(Color.argb(115, 0, 229, 255));
 
             wavePaint.setStyle(Paint.Style.STROKE);
             wavePaint.setStrokeWidth(Math.max(1.5f, 1.3f * d));
             wavePaint.setStrokeCap(Paint.Cap.ROUND);
-            wavePaint.setColor(Color.argb(42, 0, 230, 118));
+            wavePaint.setColor(Color.argb(46, 0, 230, 118));
         }
 
         @Override
@@ -225,30 +252,77 @@ public final class ForexPilotVisuals {
             if (w <= 0 || h <= 0) return;
 
             float d = getResources().getDisplayMetrics().density;
-            float step = 36f * d;
 
-            for (float x = 0; x < w; x += step) {
+            if (robotBitmap != null && !robotBitmap.isRecycled()) {
+                float bw = robotBitmap.getWidth();
+                float bh = robotBitmap.getHeight();
+                if (bw > 0f && bh > 0f) {
+                    float baseScale = Math.max(w / bw, h / bh);
+                    float breathScale = 1.04f + 0.028f * (float) Math.sin(phase * 1.2f);
+                    float scale = baseScale * breathScale;
+
+                    float scaledW = bw * scale;
+                    float scaledH = bh * scale;
+
+                    float driftX = (float) Math.sin(phase * 0.9f) * (14f * d);
+                    float driftY = (float) Math.cos(phase * 1.1f) * (11f * d);
+
+                    float left = (w - scaledW) * 0.5f + driftX;
+                    float top = (h - scaledH) * 0.5f + driftY;
+                    drawRect.set(left, top, left + scaledW, top + scaledH);
+
+                    int alpha = (int) (80 + 16 * (float) Math.sin(phase * 1.4f));
+                    bitmapPaint.setAlpha(Math.max(45, Math.min(120, alpha)));
+                    canvas.drawBitmap(robotBitmap, null, drawRect, bitmapPaint);
+                }
+            } else {
+                drawFallbackVectorRobot(canvas, w, h, d);
+            }
+
+            float step = 36f * d;
+            float gridShiftX = ((phase * 12f * d) % step);
+            for (float x = -step + gridShiftX; x < w + step; x += step) {
                 canvas.drawLine(x, 0, x, h, gridPaint);
             }
             for (float y = 0; y < h; y += step) {
                 canvas.drawLine(0, y, w, y, gridPaint);
             }
 
-            float cx = w * 0.50f + (float) Math.sin(phase * 0.6f) * (10f * d);
-            float cy = h * 0.46f + (float) Math.cos(phase * 0.8f) * (12f * d);
-            float auraRadius = Math.min(w, h) * 0.42f;
-
+            float glowCx = w * 0.5f;
+            float glowCy = h * 0.48f;
+            float auraRadius = Math.min(w, h) * (0.44f + 0.05f * (float) Math.sin(phase * 1.6f));
             RadialGradient aura = new RadialGradient(
-                    cx, cy, auraRadius,
+                    glowCx, glowCy, auraRadius,
                     new int[]{
-                            Color.argb(34, 245, 184, 0),
-                            Color.argb(18, 0, 229, 255),
+                            Color.argb(32, 0, 229, 255),
+                            Color.argb(20, 245, 184, 0),
                             Color.argb(0, 8, 13, 26)
                     },
-                    new float[]{0f, 0.55f, 1f},
+                    new float[]{0f, 0.58f, 1f},
                     Shader.TileMode.CLAMP);
             glowPaint.setShader(aura);
-            canvas.drawCircle(cx, cy, auraRadius, glowPaint);
+            canvas.drawCircle(glowCx, glowCy, auraRadius, glowPaint);
+
+            float loopProgress = (phase * 0.35f) % 1.0f;
+            if (loopProgress < 0f) loopProgress += 1.0f;
+            float bandH = 32f * d;
+            float scanY = -bandH + loopProgress * (h + bandH * 2f);
+            LinearGradient scanGrad = new LinearGradient(
+                    0f, scanY - bandH * 0.5f, 0f, scanY + bandH * 0.5f,
+                    new int[]{
+                            Color.argb(0, 0, 229, 255),
+                            Color.argb(38, 0, 229, 255),
+                            Color.argb(0, 0, 229, 255)
+                    },
+                    new float[]{0f, 0.5f, 1f},
+                    Shader.TileMode.CLAMP);
+            scanLinePaint.setShader(scanGrad);
+            canvas.drawRect(0f, scanY - bandH * 0.5f, w, scanY + bandH * 0.5f, scanLinePaint);
+        }
+
+        private void drawFallbackVectorRobot(Canvas canvas, int w, int h, float d) {
+            float cx = w * 0.50f + (float) Math.sin(phase * 0.6f) * (10f * d);
+            float cy = h * 0.46f + (float) Math.cos(phase * 0.8f) * (12f * d);
 
             wavePath.reset();
             float waveBaseY = h * 0.52f;
@@ -379,7 +453,6 @@ public final class ForexPilotVisuals {
             float fh = bottom - top;
             float radius = Math.min(fw, fh) * 0.22f;
 
-            // Dark backing plate so overlapping flag stays clean
             fillPaint.setShader(null);
             fillPaint.setColor(COLOR_BG);
             canvas.drawRoundRect(new RectF(left - 1f * d, top - 1f * d, right + 1f * d, bottom + 1f * d),
@@ -435,7 +508,6 @@ public final class ForexPilotVisuals {
                 float cy = (top + bottom) * 0.5f;
                 canvas.drawCircle(cx, cy, Math.min(fw, fh) * 0.28f, fillPaint);
             } else if ("XAU".equals(code)) {
-                // Gleaming Gold Bullion Bar for Gold (XAU)
                 LinearGradient barGrad = new LinearGradient(
                         left, top, right, bottom,
                         new int[]{
@@ -449,7 +521,6 @@ public final class ForexPilotVisuals {
                 canvas.drawRoundRect(new RectF(left, top, right, bottom), radius, radius, fillPaint);
                 fillPaint.setShader(null);
 
-                // Inner bevel highlight on gold bar
                 strokePaint.setColor(Color.argb(170, 255, 248, 190));
                 strokePaint.setStrokeWidth(Math.max(1.0f, 1.0f * d));
                 canvas.drawRoundRect(
@@ -465,7 +536,6 @@ public final class ForexPilotVisuals {
                 canvas.drawCircle(starX, cy - fh * 0.18f, Math.max(1.1f, 1.2f * d), fillPaint);
                 canvas.drawCircle(starX, cy + fh * 0.20f, Math.max(1.1f, 1.2f * d), fillPaint);
             } else {
-                // United States flag (red/white stripes + blue canton)
                 int stripes = 7;
                 float stripeH = fh / stripes;
                 for (int i = 0; i < stripes; i++) {
