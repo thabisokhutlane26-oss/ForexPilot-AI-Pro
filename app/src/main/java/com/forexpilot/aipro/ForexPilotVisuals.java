@@ -1,4 +1,4 @@
-package com.forexpilot.aipro;
+package com.forexpilot.aipro; 
 
 import android.animation.AnimatorSet;
 import android.animation.ObjectAnimator;
@@ -12,13 +12,20 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Looper;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+
+import java.util.ArrayList;
+import java.util.List;
 
 public final class ForexPilotVisuals {
 
@@ -31,6 +38,13 @@ public final class ForexPilotVisuals {
     public static final int COLOR_CARD_BG = Color.parseColor("#141A26");
     public static final int COLOR_ROBOT_PRIMARY = Color.parseColor("#38BDF8");
     public static final int COLOR_ROBOT_ACCENT = Color.parseColor("#00E676");
+
+    private static final String[] ROBOT_DRAWABLE_CANDIDATES = {
+            "robot_backdrop",
+            "ai_robot",
+            "forex_robot",
+            "robot_bg"
+    };
 
     private ForexPilotVisuals() {
         // Utility class
@@ -166,10 +180,67 @@ public final class ForexPilotVisuals {
     }
 
     /**
-     * Creates an animated robot background view for ForexPilot AI Pro screens.
+     * Wraps a content view with the AI robot backdrop. Uses an uploaded drawable
+     * if present in res/drawable, otherwise renders the animated Canvas robot backdrop.
      */
-    public static RobotBackgroundView createRobotBackground(Context context) {
-        return new RobotBackgroundView(context);
+    public static FrameLayout wrapWithAiRobotBackdrop(Context context, View contentView) {
+        FrameLayout container = new FrameLayout(context);
+        container.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+        container.setBackgroundColor(Color.parseColor("#0B0F17"));
+
+        FrameLayout.LayoutParams matchParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+        );
+
+        Drawable uploadedRobot = findUploadedRobotDrawable(context);
+        if (uploadedRobot != null) {
+            ImageView imageBackdrop = new ImageView(context);
+            imageBackdrop.setLayoutParams(matchParams);
+            imageBackdrop.setImageDrawable(uploadedRobot);
+            imageBackdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            imageBackdrop.setAlpha(0.32f);
+            container.addView(imageBackdrop);
+        } else {
+            RobotBackgroundView canvasBackdrop = new RobotBackgroundView(context);
+            canvasBackdrop.setLayoutParams(matchParams);
+            container.addView(canvasBackdrop);
+        }
+
+        if (contentView != null) {
+            if (contentView.getParent() instanceof ViewGroup) {
+                ((ViewGroup) contentView.getParent()).removeView(contentView);
+            }
+            ViewGroup.LayoutParams existing = contentView.getLayoutParams();
+            if (existing != null) {
+                container.addView(contentView, existing);
+            } else {
+                container.addView(contentView, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                ));
+            }
+        }
+
+        return container;
+    }
+
+    private static Drawable findUploadedRobotDrawable(Context context) {
+        if (context == null) return null;
+        String pkg = context.getPackageName();
+        for (String name : ROBOT_DRAWABLE_CANDIDATES) {
+            int resId = context.getResources().getIdentifier(name, "drawable", pkg);
+            if (resId != 0) {
+                Drawable drawable = context.getResources().getDrawable(resId, context.getTheme());
+                if (drawable != null) {
+                    return drawable;
+                }
+            }
+        }
+        return null;
     }
 
     private static void runOnUiThread(View view, Runnable action) {
@@ -183,6 +254,216 @@ public final class ForexPilotVisuals {
     public static int dp(Context context, int value) {
         float density = context.getResources().getDisplayMetrics().density;
         return Math.round(value * density);
+    }
+
+    /**
+     * Pill badge displaying a currency pair and optional directional tint.
+     */
+    public static final class FlagPairBadge extends LinearLayout {
+        private final TextView pairText;
+        private final TextView sideText;
+
+        public FlagPairBadge(Context context) {
+            super(context);
+            setOrientation(HORIZONTAL);
+            setGravity(Gravity.CENTER_VERTICAL);
+
+            int hPad = dp(context, 10);
+            int vPad = dp(context, 5);
+            setPadding(hPad, vPad, hPad, vPad);
+
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(dp(context, 14));
+            bg.setColor(Color.parseColor("#1A2234"));
+            bg.setStroke(Math.max(1, dp(context, 1)), COLOR_DIVIDER);
+            setBackground(bg);
+
+            pairText = new TextView(context);
+            pairText.setText("EUR/USD");
+            pairText.setTextSize(12f);
+            pairText.setTextColor(Color.WHITE);
+            pairText.setSingleLine(true);
+            addView(pairText);
+
+            sideText = new TextView(context);
+            sideText.setTextSize(10f);
+            sideText.setSingleLine(true);
+            sideText.setVisibility(View.GONE);
+            LinearLayout.LayoutParams sideParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            sideParams.setMarginStart(dp(context, 6));
+            sideText.setLayoutParams(sideParams);
+            addView(sideText);
+        }
+
+        public void setPair(String pair) {
+            if (!TextUtils.isEmpty(pair)) {
+                pairText.setText(pair.trim().toUpperCase());
+            }
+        }
+
+        public void setPair(String baseCurrency, String quoteCurrency) {
+            String base = baseCurrency == null ? "" : baseCurrency.trim().toUpperCase();
+            String quote = quoteCurrency == null ? "" : quoteCurrency.trim().toUpperCase();
+            if (!base.isEmpty() && !quote.isEmpty()) {
+                pairText.setText(base + "/" + quote);
+            } else {
+                setPair(base + quote);
+            }
+        }
+
+        public void setDirection(String direction) {
+            if (TextUtils.isEmpty(direction)) {
+                sideText.setVisibility(View.GONE);
+                return;
+            }
+            String normalized = direction.trim().toUpperCase();
+            sideText.setText(normalized);
+            sideText.setVisibility(View.VISIBLE);
+
+            if (normalized.contains("BUY") || normalized.contains("LONG")) {
+                sideText.setTextColor(COLOR_BUY);
+            } else if (normalized.contains("SELL") || normalized.contains("SHORT")) {
+                sideText.setTextColor(COLOR_SELL);
+            } else {
+                sideText.setTextColor(COLOR_ACTIVE);
+            }
+        }
+
+        public void setPairAndDirection(String pair, String direction) {
+            setPair(pair);
+            setDirection(direction);
+        }
+    }
+
+    /**
+     * Compact line sparkline view for price action and signal trends.
+     */
+    public static final class SparklineView extends View {
+        private final Paint linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path linePath = new Path();
+        private final Path fillPath = new Path();
+        private final List<Float> values = new ArrayList<>();
+
+        private int lineColor = COLOR_ACTIVE;
+
+        public SparklineView(Context context) {
+            super(context);
+            init();
+        }
+
+        private void init() {
+            linePaint.setStyle(Paint.Style.STROKE);
+            linePaint.setStrokeCap(Paint.Cap.ROUND);
+            linePaint.setStrokeJoin(Paint.Join.ROUND);
+            linePaint.setStrokeWidth(dp(getContext(), 2));
+            linePaint.setColor(lineColor);
+
+            fillPaint.setStyle(Paint.Style.FILL);
+            fillPaint.setColor(Color.parseColor("#222979FF"));
+        }
+
+        public void setLineColor(int color) {
+            this.lineColor = color;
+            linePaint.setColor(color);
+            int fillColor = Color.argb(38, Color.red(color), Color.green(color), Color.blue(color));
+            fillPaint.setColor(fillColor);
+            invalidate();
+        }
+
+        public void setValues(List<Float> newValues) {
+            values.clear();
+            if (newValues != null) {
+                for (Float v : newValues) {
+                    if (v != null && !Float.isNaN(v) && !Float.isInfinite(v)) {
+                        values.add(v);
+                    }
+                }
+            }
+            if (values.size() >= 2) {
+                float first = values.get(0);
+                float last = values.get(values.size() - 1);
+                if (last > first) {
+                    setLineColor(COLOR_BUY);
+                } else if (last < first) {
+                    setLineColor(COLOR_SELL);
+                } else {
+                    setLineColor(COLOR_ACTIVE);
+                }
+            }
+            invalidate();
+        }
+
+        public void setValues(float[] newValues) {
+            List<Float> list = new ArrayList<>();
+            if (newValues != null) {
+                for (float v : newValues) {
+                    list.add(v);
+                }
+            }
+            setValues(list);
+        }
+
+        public void addValue(float value) {
+            if (Float.isNaN(value) || Float.isInfinite(value)) return;
+            values.add(value);
+            if (values.size() > 60) {
+                values.remove(0);
+            }
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            if (values.size() < 2) return;
+
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+
+            float padV = dp(getContext(), 4);
+            float usableH = Math.max(1f, h - padV * 2f);
+
+            float min = Float.MAX_VALUE;
+            float max = -Float.MAX_VALUE;
+            for (float v : values) {
+                if (v < min) min = v;
+                if (v > max) max = v;
+            }
+            float span = max - min;
+            if (span == 0f) {
+                span = 1f;
+            }
+
+            linePath.reset();
+            fillPath.reset();
+
+            int count = values.size();
+            for (int i = 0; i < count; i++) {
+                float x = (i / (float) (count - 1)) * w;
+                float normY = (values.get(i) - min) / span;
+                float y = padV + (1f - normY) * usableH;
+
+                if (i == 0) {
+                    linePath.moveTo(x, y);
+                    fillPath.moveTo(x, h);
+                    fillPath.lineTo(x, y);
+                } else {
+                    linePath.lineTo(x, y);
+                    fillPath.lineTo(x, y);
+                }
+            }
+
+            fillPath.lineTo(w, h);
+            fillPath.close();
+
+            canvas.drawPath(fillPath, fillPaint);
+            canvas.drawPath(linePath, linePaint);
+        }
     }
 
     /**
