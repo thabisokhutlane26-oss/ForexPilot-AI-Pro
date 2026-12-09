@@ -9,7 +9,6 @@ import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
-import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
@@ -29,22 +28,20 @@ import java.util.Locale;
 
 /**
  * ForexPilot AI PRO - Custom Visual & Animation Components for Android.
- * Draws accurate rounded-rectangle flags for EUR, GBP, USD, JPY, NZD,
- * a rich gold bullion bar emblem for XAU, and a bright, fast-looping
- * ForexPilot AI Robot background with energetic motion and scan sweep.
+ * Clean non-blue theme with fast looping ForexPilot AI Robot background.
  */
 public final class ForexPilotVisuals {
 
-    // Translucent Reference Palette so the robot background shines clearly
-    public static final int COLOR_BG = Color.parseColor("#B8080D1A");
-    public static final int COLOR_CARD = Color.parseColor("#B8111A30");
-    public static final int COLOR_BORDER = Color.parseColor("#382A4B7C");
+    // Clean Neutral Dark & Gold Palette (no blue theme)
+    public static final int COLOR_BG = Color.parseColor("#B80A0A0C");
+    public static final int COLOR_CARD = Color.parseColor("#B8141418");
+    public static final int COLOR_BORDER = Color.parseColor("#382C2C34");
     public static final int COLOR_GOLD = Color.parseColor("#F5B800");
-    public static final int COLOR_CYAN = Color.parseColor("#00E5FF");
+    public static final int COLOR_CYAN = Color.parseColor("#F4F8FF");
     public static final int COLOR_BUY = Color.parseColor("#00E676");
     public static final int COLOR_SELL = Color.parseColor("#FF3D00");
     public static final int COLOR_TEXT_PRIMARY = Color.parseColor("#F4F8FF");
-    public static final int COLOR_TEXT_MUTED = Color.parseColor("#9FB0C8");
+    public static final int COLOR_TEXT_MUTED = Color.parseColor("#A0A4AE");
 
     private ForexPilotVisuals() {
     }
@@ -100,10 +97,10 @@ public final class ForexPilotVisuals {
         TextView badge = new TextView(context);
         badge.setText("MTF 0/6");
         badge.setTextSize(10f);
-        badge.setTextColor(COLOR_CYAN);
+        badge.setTextColor(COLOR_TEXT_PRIMARY);
         badge.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         badge.setPadding(dp(context, 8f), dp(context, 2f), dp(context, 8f), dp(context, 2f));
-        badge.setBackground(createSurfaceDrawable(context, COLOR_CARD, COLOR_CYAN, 1, 10f));
+        badge.setBackground(createSurfaceDrawable(context, COLOR_CARD, COLOR_BORDER, 1, 10f));
         return badge;
     }
 
@@ -123,8 +120,8 @@ public final class ForexPilotVisuals {
             textColor = COLOR_GOLD;
             strokeColor = COLOR_GOLD;
         } else {
-            textColor = COLOR_CYAN;
-            strokeColor = COLOR_CYAN;
+            textColor = COLOR_TEXT_PRIMARY;
+            strokeColor = COLOR_BORDER;
         }
 
         badge.setTextColor(textColor);
@@ -145,7 +142,6 @@ public final class ForexPilotVisuals {
 
     public static FrameLayout wrapWithAiRobotBackdrop(Context context, View foregroundPage) {
         FrameLayout wrapper = new FrameLayout(context);
-        // Keep wrapper transparent so AiRobotBackgroundView is clearly visible underneath
         wrapper.setBackgroundColor(Color.TRANSPARENT);
 
         AiRobotBackgroundView robotBg = new AiRobotBackgroundView(context);
@@ -158,20 +154,13 @@ public final class ForexPilotVisuals {
     }
 
     /**
-     * Fast, bright looping ForexPilot AI Robot background.
-     * Motion speed boosted to 0.08f (~2x faster drift and breathing cycles)
-     * with high-visibility robot rendering and rapid horizontal scan sweep.
+     * Fast looping ForexPilot AI Robot background without blue grid/glow/scan overlays.
      */
     public static class AiRobotBackgroundView extends View {
-        private final Paint gridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint scanLinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint robotStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint robotFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint eyePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint wavePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path wavePath = new Path();
         private final RectF drawRect = new RectF();
 
         private Bitmap robotBitmap;
@@ -206,12 +195,6 @@ public final class ForexPilotVisuals {
                 }
             }
 
-            gridPaint.setStyle(Paint.Style.STROKE);
-            gridPaint.setStrokeWidth(Math.max(1f, 0.8f * d));
-            gridPaint.setColor(Color.argb(24, 0, 229, 255));
-
-            scanLinePaint.setStyle(Paint.Style.FILL);
-
             robotStrokePaint.setStyle(Paint.Style.STROKE);
             robotStrokePaint.setStrokeWidth(Math.max(1.5f, 1.4f * d));
             robotStrokePaint.setStrokeCap(Paint.Cap.ROUND);
@@ -219,15 +202,10 @@ public final class ForexPilotVisuals {
             robotStrokePaint.setColor(Color.argb(95, 245, 184, 0));
 
             robotFillPaint.setStyle(Paint.Style.FILL);
-            robotFillPaint.setColor(Color.argb(45, 17, 26, 48));
+            robotFillPaint.setColor(Color.argb(45, 24, 24, 28));
 
             eyePaint.setStyle(Paint.Style.FILL);
-            eyePaint.setColor(Color.argb(165, 0, 229, 255));
-
-            wavePaint.setStyle(Paint.Style.STROKE);
-            wavePaint.setStrokeWidth(Math.max(1.5f, 1.3f * d));
-            wavePaint.setStrokeCap(Paint.Cap.ROUND);
-            wavePaint.setColor(Color.argb(72, 0, 230, 118));
+            eyePaint.setColor(Color.argb(170, 245, 184, 0));
         }
 
         @Override
@@ -253,9 +231,7 @@ public final class ForexPilotVisuals {
             if (w <= 0 || h <= 0) return;
 
             float d = getResources().getDisplayMetrics().density;
-
-            // Clean dark base without heavy blue wash
-            canvas.drawColor(Color.parseColor("#070B14"));
+            canvas.drawColor(Color.parseColor("#08080A"));
 
             if (robotBitmap != null && !robotBitmap.isRecycled()) {
                 float bw = robotBitmap.getWidth();
@@ -275,73 +251,18 @@ public final class ForexPilotVisuals {
                     float top = (h - scaledH) * 0.5f + driftY;
                     drawRect.set(left, top, left + scaledW, top + scaledH);
 
-                    // Bright, clear robot visibility
-                    int alpha = (int) (175 + 20 * (float) Math.sin(phase * 1.4f));
-                    bitmapPaint.setAlpha(Math.max(145, Math.min(210, alpha)));
+                    int alpha = (int) (180 + 20 * (float) Math.sin(phase * 1.4f));
+                    bitmapPaint.setAlpha(Math.max(150, Math.min(215, alpha)));
                     canvas.drawBitmap(robotBitmap, null, drawRect, bitmapPaint);
                 }
             } else {
                 drawFallbackVectorRobot(canvas, w, h, d);
             }
-
-            float step = 36f * d;
-            float gridShiftX = ((phase * 12f * d) % step);
-            for (float x = -step + gridShiftX; x < w + step; x += step) {
-                canvas.drawLine(x, 0, x, h, gridPaint);
-            }
-            for (float y = 0; y < h; y += step) {
-                canvas.drawLine(0, y, w, y, gridPaint);
-            }
-
-            float glowCx = w * 0.5f;
-            float glowCy = h * 0.48f;
-            float auraRadius = Math.min(w, h) * (0.44f + 0.05f * (float) Math.sin(phase * 1.6f));
-            RadialGradient aura = new RadialGradient(
-                    glowCx, glowCy, auraRadius,
-                    new int[]{
-                            Color.argb(38, 0, 229, 255),
-                            Color.argb(24, 245, 184, 0),
-                            Color.argb(0, 7, 11, 20)
-                    },
-                    new float[]{0f, 0.58f, 1f},
-                    Shader.TileMode.CLAMP);
-            glowPaint.setShader(aura);
-            canvas.drawCircle(glowCx, glowCy, auraRadius, glowPaint);
-
-            float loopProgress = (phase * 0.35f) % 1.0f;
-            if (loopProgress < 0f) loopProgress += 1.0f;
-            float bandH = 34f * d;
-            float scanY = -bandH + loopProgress * (h + bandH * 2f);
-            LinearGradient scanGrad = new LinearGradient(
-                    0f, scanY - bandH * 0.5f, 0f, scanY + bandH * 0.5f,
-                    new int[]{
-                            Color.argb(0, 0, 229, 255),
-                            Color.argb(52, 0, 229, 255),
-                            Color.argb(0, 0, 229, 255)
-                    },
-                    new float[]{0f, 0.5f, 1f},
-                    Shader.TileMode.CLAMP);
-            scanLinePaint.setShader(scanGrad);
-            canvas.drawRect(0f, scanY - bandH * 0.5f, w, scanY + bandH * 0.5f, scanLinePaint);
         }
 
         private void drawFallbackVectorRobot(Canvas canvas, int w, int h, float d) {
             float cx = w * 0.50f + (float) Math.sin(phase * 0.6f) * (10f * d);
             float cy = h * 0.46f + (float) Math.cos(phase * 0.8f) * (12f * d);
-
-            wavePath.reset();
-            float waveBaseY = h * 0.52f;
-            int segments = 32;
-            for (int i = 0; i <= segments; i++) {
-                float t = i / (float) segments;
-                float wx = t * w;
-                float wy = waveBaseY
-                        + (float) Math.sin(t * Math.PI * 3.0 + phase * 1.4f) * (18f * d)
-                        + (float) Math.cos(t * Math.PI * 5.0 - phase) * (7f * d);
-                if (i == 0) wavePath.moveTo(wx, wy);
-                else wavePath.lineTo(wx, wy);
-            }
-            canvas.drawPath(wavePath, wavePaint);
 
             float headW = Math.min(w * 0.34f, 132f * d);
             float headH = headW * 0.78f;
@@ -395,9 +316,6 @@ public final class ForexPilotVisuals {
         }
     }
 
-    /**
-     * Crisp twin flag/gold-bar emblems using explicit canvas transforms (no nested save/restore bugs).
-     */
     public static class FlagPairBadge extends View {
         private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
