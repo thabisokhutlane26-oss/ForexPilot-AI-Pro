@@ -470,7 +470,7 @@ public class MainActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.BLACK);
+        root.setBackgroundColor(Color.TRANSPARENT);
 
         // TOP HEADER (TEXT-ONLY OVER ROBOT)
         LinearLayout topHeader = new LinearLayout(this);
