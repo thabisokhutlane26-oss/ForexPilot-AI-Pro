@@ -96,7 +96,7 @@ public final class ForexPilotVisuals {
         badge.setTextSize(10f);
         badge.setTextColor(COLOR_CYAN);
         badge.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        badge.setPadding(dp(context, 8), dp(2), dp(8), dp(2));
+        badge.setPadding(dp(context, 8), dp(context, 2), dp(context, 8), dp(context, 2));
         badge.setBackground(createSurfaceDrawable(context, COLOR_CARD, COLOR_CYAN, 1, 10f));
         return badge;
     }
