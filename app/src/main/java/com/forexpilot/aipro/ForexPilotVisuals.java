@@ -31,7 +31,7 @@ import java.util.Locale;
  * ForexPilot AI PRO - Custom Visual & Animation Components for Android.
  * Draws accurate rounded-rectangle flags for EUR, GBP, USD, JPY, NZD,
  * a rich gold bullion bar emblem for XAU, and a fast looping
- * AE Robot background with energetic motion, breathing glow, and scan sweep.
+ * ForexPilot AI Robot background with energetic motion, breathing glow, and scan sweep.
  */
 public final class ForexPilotVisuals {
 
@@ -157,7 +157,7 @@ public final class ForexPilotVisuals {
     }
 
     /**
-     * Fast looping AE Robot background.
+     * Fast looping ForexPilot AI Robot background.
      * Motion speed boosted to 0.08f (~2x faster drift and breathing cycles)
      * and high-speed scanner sweep (0.35f progress per tick).
      */
@@ -196,7 +196,7 @@ public final class ForexPilotVisuals {
             float d = context.getResources().getDisplayMetrics().density;
 
             int resId = context.getResources().getIdentifier(
-                    "ae_robot_bg", "drawable", context.getPackageName());
+                    "forexpilot_ai_robot", "drawable", context.getPackageName());
             if (resId != 0) {
                 try {
                     robotBitmap = BitmapFactory.decodeResource(context.getResources(), resId);
