@@ -1,16 +1,13 @@
 package com.forexpilot.aipro;
 
 import android.Manifest;
+import android.animation.ValueAnimator;
 import android.app.Activity;
-import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
-import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
@@ -95,6 +92,7 @@ public class MainActivity extends Activity {
     private final Handler clockHandler = new Handler(Looper.getMainLooper());
 
     private Runnable mtfWatchdogRunnable;
+    private ValueAnimator scanButtonAnimator;
 
     private final Runnable chartRefreshRunnable = new Runnable() {
         @Override
@@ -142,7 +140,8 @@ public class MainActivity extends Activity {
     private final Map<String, Signal> collectedSignalsByPair = new LinkedHashMap<>();
 
     // Latest AI Signal card on Home
-    private TextView latestPairText, latestBadgeText, latestTfPillText;
+    private ForexPilotVisuals.FlagPairBadge latestFlagBadge;
+    private TextView latestPairText, latestBadgeText, latestTfPillText, latestMtfBadgeText;
     private TextView latestEntryText, latestSlText, latestTpText, latestRrText;
     private TextView latestStatusText;
     private TextView homeTradeStyleText, homeConfidenceText;
@@ -226,10 +225,12 @@ public class MainActivity extends Activity {
     private SharedPreferences chartPreferences;
 
     private static class WatchCardRefs {
+        ForexPilotVisuals.FlagPairBadge flagBadge;
+        TextView tfTagView;
         TextView priceView;
         TextView changeView;
         TextView rangeView;
-        SparklineView sparklineView;
+        ForexPilotVisuals.SparklineView sparklineView;
         LinearLayout cardView;
     }
 
@@ -275,6 +276,12 @@ public class MainActivity extends Activity {
         clockHandler.post(clockRunnable);
         chartRefreshHandler.removeCallbacks(chartRefreshRunnable);
         chartRefreshHandler.postDelayed(chartRefreshRunnable, CHART_REFRESH_INTERVAL_MS);
+        if (scanButton != null) {
+            if (scanButtonAnimator != null) {
+                scanButtonAnimator.cancel();
+            }
+            scanButtonAnimator = ForexPilotVisuals.startScanButtonBreath(scanButton);
+        }
     }
 
     @Override
@@ -282,6 +289,10 @@ public class MainActivity extends Activity {
         activityStarted = false;
         clockHandler.removeCallbacks(clockRunnable);
         chartRefreshHandler.removeCallbacks(chartRefreshRunnable);
+        if (scanButtonAnimator != null) {
+            scanButtonAnimator.cancel();
+            scanButtonAnimator = null;
+        }
         super.onStop();
     }
 
@@ -321,11 +332,11 @@ public class MainActivity extends Activity {
     }
 
     private void applyThemeColors() {
-        GREEN = Color.rgb(16, 185, 110);
-        RED = Color.rgb(235, 68, 82);
-        YELLOW = Color.rgb(235, 178, 45);
-        BLUE = Color.rgb(42, 125, 240);
-        GOLD = Color.rgb(235, 168, 28);
+        GREEN = ForexPilotVisuals.COLOR_BUY;
+        RED = ForexPilotVisuals.COLOR_SELL;
+        YELLOW = ForexPilotVisuals.COLOR_GOLD;
+        BLUE = ForexPilotVisuals.COLOR_CYAN;
+        GOLD = ForexPilotVisuals.COLOR_GOLD;
 
         if (lightMode) {
             BACKGROUND = Color.rgb(238, 243, 250);
@@ -337,13 +348,13 @@ public class MainActivity extends Activity {
             FIELD_BACKGROUND = Color.rgb(245, 248, 253);
             BUTTON_BACKGROUND = Color.rgb(32, 102, 218);
         } else {
-            BACKGROUND = Color.rgb(6, 11, 20);
-            CARD = Color.rgb(13, 21, 35);
-            CARD_BORDER = Color.rgb(28, 44, 68);
-            BANNER_BG = Color.rgb(16, 30, 54);
-            WHITE = Color.rgb(244, 248, 255);
-            MUTED = Color.rgb(136, 152, 176);
-            FIELD_BACKGROUND = Color.rgb(9, 16, 28);
+            BACKGROUND = ForexPilotVisuals.COLOR_BG;
+            CARD = ForexPilotVisuals.COLOR_CARD;
+            CARD_BORDER = ForexPilotVisuals.COLOR_BORDER;
+            BANNER_BG = Color.rgb(16, 27, 48);
+            WHITE = ForexPilotVisuals.COLOR_TEXT_PRIMARY;
+            MUTED = ForexPilotVisuals.COLOR_TEXT_MUTED;
+            FIELD_BACKGROUND = Color.rgb(9, 15, 28);
             BUTTON_BACKGROUND = Color.rgb(24, 96, 205);
         }
     }
@@ -508,7 +519,7 @@ public class MainActivity extends Activity {
         watchHeaderRow.addView(livePricesLink);
         home.addView(watchHeaderRow);
 
-        // 2x2 Market Watch Grid (balanced weight so Latest AI Signal card has clear space)
+        // 2x2 Market Watch Grid
         LinearLayout watchGridBox = new LinearLayout(this);
         watchGridBox.setOrientation(LinearLayout.VERTICAL);
 
@@ -549,6 +560,12 @@ public class MainActivity extends Activity {
         TextView latestHeading = createText("★  Latest AI Signal", 12, GOLD, true);
         signalTopRow.addView(latestHeading, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+        latestMtfBadgeText = ForexPilotVisuals.createMtfProgressBadge(this);
+        LinearLayout.LayoutParams mtfPillParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mtfPillParams.rightMargin = dp(6);
+        signalTopRow.addView(latestMtfBadgeText, mtfPillParams);
+
         latestTfPillText = createText(selectedTimeframe, 10, WHITE, true);
         latestTfPillText.setPadding(dp(8), dp(2), dp(8), dp(2));
         latestTfPillText.setBackground(createRoundedBackground(CARD, BLUE, 10));
@@ -562,8 +579,14 @@ public class MainActivity extends Activity {
         latestPairText = createText(selectedMarket, 16, WHITE, true);
         pairBadgeRow.addView(latestPairText);
 
+        latestFlagBadge = new ForexPilotVisuals.FlagPairBadge(this);
+        latestFlagBadge.setPair(selectedMarket);
+        LinearLayout.LayoutParams latestFlagParams = new LinearLayout.LayoutParams(dp(44), dp(22));
+        latestFlagParams.leftMargin = dp(6);
+        pairBadgeRow.addView(latestFlagBadge, latestFlagParams);
+
         latestBadgeText = createText("WAIT", 11, Color.BLACK, true);
-        latestBadgeText.setPadding(dp(11), dp(2), dp(11), dp(2));
+        latestBadgeText.setPadding(dp(10), dp(2), dp(10), dp(2));
         latestBadgeText.setBackground(createRoundedBackground(YELLOW, 0, 10));
 
         LinearLayout.LayoutParams badgeParams = new LinearLayout.LayoutParams(
@@ -576,7 +599,7 @@ public class MainActivity extends Activity {
         latestRrText.setBackground(createRoundedBackground(CARD, CARD_BORDER, 10));
         LinearLayout.LayoutParams rrParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rrParams.leftMargin = dp(8);
+        rrParams.leftMargin = dp(6);
         pairBadgeRow.addView(latestRrText, rrParams);
 
         latestSignalCard.addView(pairBadgeRow, params(4));
@@ -601,8 +624,10 @@ public class MainActivity extends Activity {
         levelsInlineRow.addView(latestTpText, tpParams);
         latestSignalCard.addView(levelsInlineRow, params(4));
 
+        latestSignalCard.addView(ForexPilotVisuals.createCardDivider(this));
+
         latestStatusText = createText("STATUS • AWAITING MTF CONFIRMATION", 10, YELLOW, true);
-        latestSignalCard.addView(latestStatusText, params(4));
+        latestSignalCard.addView(latestStatusText, params(3));
 
         homeTradeStyleText = createText("TRADE STYLE • WAIT", 11, YELLOW, true);
         latestSignalCard.addView(homeTradeStyleText, params(2));
@@ -629,7 +654,10 @@ public class MainActivity extends Activity {
         scanButton.setMinHeight(dp(44));
         scanButton.setMinimumHeight(dp(44));
         scanButton.setBackground(createRoundedBackground(GOLD, 0, 12));
-        scanButton.setOnClickListener(v -> scanAllMarkets());
+        scanButton.setOnClickListener(v -> {
+            ForexPilotVisuals.pulseView(scanButton);
+            scanAllMarkets();
+        });
         home.addView(scanButton, params(6));
 
         // ==================== 2. CHARTS SCREEN (FIXED, WEIGHTED CHART) ====================
@@ -665,7 +693,6 @@ public class MainActivity extends Activity {
         priceRow.addView(chartDeltaText);
         chartTopBar.addView(priceRow, params(4));
 
-        // Timeframe selector strip
         HorizontalScrollView tfScroll = new HorizontalScrollView(this);
         tfScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout tfStrip = new LinearLayout(this);
@@ -684,7 +711,6 @@ public class MainActivity extends Activity {
         chartTopBar.addView(tfScroll, params(5));
         charts.addView(chartTopBar, params(2));
 
-        // Chart Canvas Card (expands to fill screen height)
         LinearLayout chartCanvasCard = createCompactCard();
         LinearLayout.LayoutParams chartCardParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
@@ -719,7 +745,6 @@ public class MainActivity extends Activity {
         chartCanvasParams.topMargin = dp(6);
         chartCanvasCard.addView(forexChartView, chartCanvasParams);
 
-        // Bottom chart toolbar: Zoom In, Zoom Out, Reset, Plan
         LinearLayout chartToolsRow = new LinearLayout(this);
         chartToolsRow.setOrientation(LinearLayout.HORIZONTAL);
 
@@ -818,7 +843,6 @@ public class MainActivity extends Activity {
 
         settings.addView(setRow3, params(4));
 
-        // ForexPilot AI Pro Compact Banner Card
         LinearLayout proBanner = new LinearLayout(this);
         proBanner.setOrientation(LinearLayout.VERTICAL);
         proBanner.setPadding(dp(12), dp(8), dp(12), dp(8));
@@ -827,7 +851,6 @@ public class MainActivity extends Activity {
         proBanner.addView(createText("Signals are informational and not financial advice.", 9, MUTED, false), params(2));
         settings.addView(proBanner, params(5));
 
-        // Forex Sessions Compact Card
         LinearLayout sessionsCard = createCompactCard();
         LinearLayout.LayoutParams sessionsCardParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
@@ -970,7 +993,10 @@ public class MainActivity extends Activity {
             button.setMinimumHeight(0);
             button.setPadding(dp(2), dp(3), dp(2), dp(3));
             button.setTextColor(WHITE);
-            button.setOnClickListener(v -> showPage(targetPage));
+            button.setOnClickListener(v -> {
+                ForexPilotVisuals.pulseView(button);
+                showPage(targetPage);
+            });
 
             LinearLayout.LayoutParams navParams = new LinearLayout.LayoutParams(0, dp(50), 1f);
             navParams.setMargins(dp(3), 0, dp(3), 0);
@@ -1020,6 +1046,7 @@ public class MainActivity extends Activity {
         updateChartModeButtons();
         updateTimeframeButtons();
         renderSignalsList();
+        syncLatestSignalCard();
     }
 
     private LinearLayout createWatchCard(String pair) {
@@ -1034,10 +1061,19 @@ public class MainActivity extends Activity {
         topRow.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView pairLabel = createText(pair, 12, WHITE, true);
-        topRow.addView(pairLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        topRow.addView(pairLabel);
+
+        ForexPilotVisuals.FlagPairBadge flagBadge = new ForexPilotVisuals.FlagPairBadge(this);
+        flagBadge.setPair(pair);
+        LinearLayout.LayoutParams flagParams = new LinearLayout.LayoutParams(dp(42), dp(20));
+        flagParams.leftMargin = dp(5);
+        topRow.addView(flagBadge, flagParams);
 
         TextView tfTag = createText(selectedTimeframe, 9, MUTED, true);
-        topRow.addView(tfTag);
+        LinearLayout.LayoutParams tfParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tfTag.setGravity(Gravity.END);
+        topRow.addView(tfTag, tfParams);
         card.addView(topRow);
 
         TextView priceView = createText("--", 15, WHITE, true);
@@ -1053,12 +1089,13 @@ public class MainActivity extends Activity {
         TextView changeView = createText("—", 10, MUTED, true);
         bottomRow.addView(changeView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        SparklineView sparkline = new SparklineView(this);
+        ForexPilotVisuals.SparklineView sparkline = new ForexPilotVisuals.SparklineView(this);
         bottomRow.addView(sparkline, new LinearLayout.LayoutParams(dp(48), dp(18)));
 
         card.addView(bottomRow, params(2));
 
         card.setOnClickListener(v -> {
+            ForexPilotVisuals.pulseView(card);
             selectedMarket = pair;
             if (chartPairSpinner != null) {
                 int idx = indexOf(markets, pair);
@@ -1072,6 +1109,8 @@ public class MainActivity extends Activity {
         });
 
         WatchCardRefs refs = new WatchCardRefs();
+        refs.flagBadge = flagBadge;
+        refs.tfTagView = tfTag;
         refs.priceView = priceView;
         refs.changeView = changeView;
         refs.rangeView = rangeView;
@@ -1094,6 +1133,7 @@ public class MainActivity extends Activity {
         tile.setPadding(dp(8), dp(9), dp(8), dp(9));
         tile.setBackground(createRoundedBackground(CARD, CARD_BORDER, 12));
         tile.setOnClickListener(v -> {
+            ForexPilotVisuals.pulseView(tile);
             if (onClick != null) {
                 onClick.run();
             }
@@ -1140,6 +1180,13 @@ public class MainActivity extends Activity {
         for (Map.Entry<String, WatchCardRefs> entry : watchCardMap.entrySet()) {
             String pair = entry.getKey();
             WatchCardRefs refs = entry.getValue();
+            if (refs.flagBadge != null) {
+                refs.flagBadge.setPair(pair);
+            }
+            if (refs.tfTagView != null) {
+                refs.tfTagView.setText(selectedTimeframe);
+            }
+
             List<Candle> candles = latestCandlesByPair.get(pair);
             if (candles == null || candles.size() < 2) continue;
 
@@ -1249,6 +1296,26 @@ public class MainActivity extends Activity {
         if (latestPairText == null) return;
 
         Signal active = latestConfirmedSignal != null ? latestConfirmedSignal : latestPreviewSignal;
+        String pairToShow = active != null ? active.getSymbol() : selectedMarket;
+        if (latestFlagBadge != null) {
+            latestFlagBadge.setPair(pairToShow);
+        }
+
+        boolean isConfirmed = false;
+        if (active != null && latestConfirmedSignal != null) {
+            isConfirmed = latestConfirmedSignal.getSymbol().equals(active.getSymbol())
+                    && latestConfirmedSignal.getTimeframe().equals(active.getTimeframe())
+                    && latestConfirmedSignal.getDirection() == active.getDirection();
+        }
+
+        ForexPilotVisuals.updateMtfProgressBadge(
+                this,
+                latestMtfBadgeText,
+                mtfResults.size(),
+                timeframes.length,
+                mtfScanning,
+                isConfirmed);
+
         if (active == null) {
             latestPairText.setText(selectedMarket);
             if (latestTfPillText != null) latestTfPillText.setText(selectedTimeframe);
@@ -1277,6 +1344,7 @@ public class MainActivity extends Activity {
         if (latestBadgeText != null) {
             latestBadgeText.setText(active.getDirection().name());
             latestBadgeText.setBackground(createRoundedBackground(badgeColor, 0, 10));
+            ForexPilotVisuals.pulseView(latestBadgeText);
         }
 
         if (latestEntryText != null) {
@@ -1305,11 +1373,6 @@ public class MainActivity extends Activity {
         }
 
         if (latestStatusText != null) {
-            boolean isConfirmed = latestConfirmedSignal != null
-                    && latestConfirmedSignal.getSymbol().equals(active.getSymbol())
-                    && latestConfirmedSignal.getTimeframe().equals(active.getTimeframe())
-                    && latestConfirmedSignal.getDirection() == active.getDirection();
-
             if (mtfScanning) {
                 latestStatusText.setText("STATUS • SCANNING TIMEFRAMES ("
                         + Math.min(mtfRequestIndex + 1, timeframes.length) + "/" + timeframes.length + ")");
@@ -1379,7 +1442,19 @@ public class MainActivity extends Activity {
             LinearLayout midCol = new LinearLayout(this);
             midCol.setOrientation(LinearLayout.VERTICAL);
             midCol.setPadding(dp(10), 0, dp(8), 0);
-            midCol.addView(createText(sig.getSymbol(), 14, WHITE, true));
+
+            LinearLayout pairTitleRow = new LinearLayout(this);
+            pairTitleRow.setOrientation(LinearLayout.HORIZONTAL);
+            pairTitleRow.setGravity(Gravity.CENTER_VERTICAL);
+            pairTitleRow.addView(createText(sig.getSymbol(), 14, WHITE, true));
+
+            ForexPilotVisuals.FlagPairBadge rowBadge = new ForexPilotVisuals.FlagPairBadge(this);
+            rowBadge.setPair(sig.getSymbol());
+            LinearLayout.LayoutParams rowBadgeParams = new LinearLayout.LayoutParams(dp(36), dp(18));
+            rowBadgeParams.leftMargin = dp(5);
+            pairTitleRow.addView(rowBadge, rowBadgeParams);
+
+            midCol.addView(pairTitleRow);
             midCol.addView(createText(sig.getTimeframe() + " • " + sig.getTrend(), 10, MUTED, false), params(1));
             itemCard.addView(midCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -1505,10 +1580,14 @@ public class MainActivity extends Activity {
             LinearLayout body = new LinearLayout(this);
             body.setOrientation(LinearLayout.VERTICAL);
             body.setPadding(dp(10), dp(6), dp(10), dp(8));
-            body.setBackgroundColor(BACKGROUND);
 
-            appPages[index] = body;
-            pageContainer.addView(body, new FrameLayout.LayoutParams(
+            View pageView = lightMode ? body : ForexPilotVisuals.wrapWithAiRobotBackdrop(this, body);
+            if (lightMode) {
+                body.setBackgroundColor(BACKGROUND);
+            }
+
+            appPages[index] = pageView;
+            pageContainer.addView(pageView, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
             return body;
         }
@@ -1945,6 +2024,7 @@ public class MainActivity extends Activity {
 
                     resetTradeStyleDisplay();
                     clearTradeLevels();
+                    syncLatestSignalCard();
 
                     if (signalText != null) {
                         signalText.setText("WAIT");
@@ -2085,6 +2165,7 @@ public class MainActivity extends Activity {
 
         resetMtfDisplay();
         resetTradeStyleDisplay();
+        syncLatestSignalCard();
 
         if (signalText != null) {
             signalText.setText("WAIT");
@@ -2167,6 +2248,7 @@ public class MainActivity extends Activity {
                     mtfResults.add(result);
                     updateMtfBox(timeframe, result);
                     mtfRequestIndex++;
+                    syncLatestSignalCard();
 
                     if (mtfRequestIndex < timeframes.length) {
                         requestNextMtfTimeframe(market, scanGeneration);
@@ -2197,6 +2279,7 @@ public class MainActivity extends Activity {
                     mtfResults.add(result);
                     updateMtfBox(timeframe, result);
                     mtfRequestIndex++;
+                    syncLatestSignalCard();
 
                     if (mtfRequestIndex < timeframes.length) {
                         requestNextMtfTimeframe(market, scanGeneration);
@@ -2730,6 +2813,10 @@ public class MainActivity extends Activity {
         mainHandler.removeCallbacksAndMessages(null);
         clockHandler.removeCallbacksAndMessages(null);
         chartRefreshHandler.removeCallbacksAndMessages(null);
+        if (scanButtonAnimator != null) {
+            scanButtonAnimator.cancel();
+            scanButtonAnimator = null;
+        }
 
         if (signalAlertCoordinator != null) signalAlertCoordinator.stop();
         if (backgroundScanner != null) backgroundScanner.stop();
@@ -2737,76 +2824,5 @@ public class MainActivity extends Activity {
         if (marketDataProvider != null) marketDataProvider.stop();
 
         super.onDestroy();
-    }
-
-    private static class SparklineView extends View {
-        private final List<Double> values = new ArrayList<>();
-        private final Paint linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path sparkPath = new Path();
-        private int strokeColor = Color.rgb(16, 185, 110);
-
-        SparklineView(Context context) {
-            super(context);
-            float density = context.getResources().getDisplayMetrics().density;
-            linePaint.setStyle(Paint.Style.STROKE);
-            linePaint.setStrokeWidth(Math.max(2f, 1.5f * density));
-            linePaint.setStrokeCap(Paint.Cap.ROUND);
-            linePaint.setStrokeJoin(Paint.Join.ROUND);
-        }
-
-        void setSeries(List<Double> series, int color) {
-            values.clear();
-            if (series != null) {
-                for (Double item : series) {
-                    if (item != null && !Double.isNaN(item) && !Double.isInfinite(item)) {
-                        values.add(item);
-                    }
-                }
-            }
-            strokeColor = color;
-            invalidate();
-        }
-
-        @Override
-        protected void onDraw(Canvas canvas) {
-            super.onDraw(canvas);
-            int count = values.size();
-            if (count < 2) return;
-
-            int w = getWidth();
-            int h = getHeight();
-            if (w <= 0 || h <= 0) return;
-
-            double min = Double.POSITIVE_INFINITY;
-            double max = Double.NEGATIVE_INFINITY;
-            for (int i = 0; i < count; i++) {
-                double v = values.get(i);
-                if (v < min) min = v;
-                if (v > max) max = v;
-            }
-            if (!Double.isFinite(min) || !Double.isFinite(max)) return;
-
-            double span = (max - min) == 0.0 ? 1.0 : (max - min);
-
-            linePaint.setColor(strokeColor);
-            sparkPath.reset();
-
-            float density = getResources().getDisplayMetrics().density;
-            float pad = 2f * density;
-            float usableW = Math.max(1f, w - pad * 2f);
-            float usableH = Math.max(1f, h - pad * 2f);
-
-            for (int i = 0; i < count; i++) {
-                float x = (i / (float) (count - 1)) * usableW + pad;
-                float norm = (float) ((values.get(i) - min) / span);
-                float y = h - pad - norm * usableH;
-                if (i == 0) {
-                    sparkPath.moveTo(x, y);
-                } else {
-                    sparkPath.lineTo(x, y);
-                }
-            }
-            canvas.drawPath(sparkPath, linePaint);
-        }
     }
 }
