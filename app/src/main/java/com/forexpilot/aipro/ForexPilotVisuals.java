@@ -6,11 +6,8 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.RectF;
-import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
@@ -22,26 +19,27 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Locale;
 
 /**
- * ForexPilot AI PRO - Custom Visual & Animation Components for Android.
- * Clean non-blue theme with fast looping ForexPilot AI Robot background.
+ * ForexPilot AI PRO - Visuals & Looping Robot Backdrop.
+ * Uses transparent surfaces, high-contrast text colors, and a sleek/skinny
+ * centered robot loop without bulky stretching or blue tinting.
  */
 public final class ForexPilotVisuals {
 
-    // Clean Neutral Dark & Gold Palette (no blue theme)
-    public static final int COLOR_BG = Color.parseColor("#B80A0A0C");
-    public static final int COLOR_CARD = Color.parseColor("#B8141418");
-    public static final int COLOR_BORDER = Color.parseColor("#382C2C34");
-    public static final int COLOR_GOLD = Color.parseColor("#F5B800");
-    public static final int COLOR_CYAN = Color.parseColor("#F4F8FF");
-    public static final int COLOR_BUY = Color.parseColor("#00E676");
-    public static final int COLOR_SELL = Color.parseColor("#FF3D00");
-    public static final int COLOR_TEXT_PRIMARY = Color.parseColor("#F4F8FF");
-    public static final int COLOR_TEXT_MUTED = Color.parseColor("#A0A4AE");
+    // Transparent surfaces so floating text sits directly over the robot
+    public static final int COLOR_BG = Color.TRANSPARENT;
+    public static final int COLOR_CARD = Color.TRANSPARENT;
+    public static final int COLOR_BORDER = Color.TRANSPARENT;
+
+    // High-contrast text & action colors for clear readability over the robot
+    public static final int COLOR_GOLD = Color.parseColor("#FFD23F");
+    public static final int COLOR_CYAN = Color.parseColor("#FFFFFF");
+    public static final int COLOR_BUY = Color.parseColor("#18FF7A");
+    public static final int COLOR_SELL = Color.parseColor("#FF5252");
+    public static final int COLOR_TEXT_PRIMARY = Color.parseColor("#FFFFFF");
+    public static final int COLOR_TEXT_MUTED = Color.parseColor("#D4D8E0");
 
     private ForexPilotVisuals() {
     }
@@ -53,26 +51,32 @@ public final class ForexPilotVisuals {
         return (int) (value * context.getResources().getDisplayMetrics().density + 0.5f);
     }
 
+    public static void applyClearTextStyle(TextView tv, int color, float spSize, boolean bold) {
+        if (tv == null) return;
+        tv.setTextColor(color);
+        tv.setTextSize(spSize);
+        tv.setTypeface(Typeface.DEFAULT, bold ? Typeface.BOLD : Typeface.NORMAL);
+        tv.setBackgroundColor(Color.TRANSPARENT);
+        tv.setShadowLayer(6f, 0f, 2f, Color.BLACK);
+    }
+
     public static GradientDrawable createSurfaceDrawable(
             Context context, int fillColor, int strokeColor, int strokeDp, float radiusDp) {
         GradientDrawable drawable = new GradientDrawable();
-        drawable.setColor(fillColor);
+        drawable.setColor(Color.TRANSPARENT);
         drawable.setCornerRadius(dp(context, radiusDp));
-        if (strokeColor != 0 && strokeDp > 0) {
-            drawable.setStroke(dp(context, strokeDp), strokeColor);
-        }
         return drawable;
     }
 
     public static void pulseView(View target) {
         if (target == null) return;
         target.animate().cancel();
-        target.setScaleX(0.95f);
-        target.setScaleY(0.95f);
+        target.setScaleX(0.96f);
+        target.setScaleY(0.96f);
         target.animate()
                 .scaleX(1.0f)
                 .scaleY(1.0f)
-                .setDuration(260)
+                .setDuration(240)
                 .setInterpolator(new AccelerateDecelerateInterpolator())
                 .start();
     }
@@ -96,11 +100,8 @@ public final class ForexPilotVisuals {
     public static TextView createMtfProgressBadge(Context context) {
         TextView badge = new TextView(context);
         badge.setText("MTF 0/6");
-        badge.setTextSize(10f);
-        badge.setTextColor(COLOR_TEXT_PRIMARY);
-        badge.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        badge.setPadding(dp(context, 8f), dp(context, 2f), dp(context, 8f), dp(context, 2f));
-        badge.setBackground(createSurfaceDrawable(context, COLOR_CARD, COLOR_BORDER, 1, 10f));
+        applyClearTextStyle(badge, COLOR_GOLD, 11f, true);
+        badge.setPadding(dp(context, 4f), dp(context, 2f), dp(context, 4f), dp(context, 2f));
         return badge;
     }
 
@@ -112,37 +113,32 @@ public final class ForexPilotVisuals {
         badge.setText(String.format(Locale.US, "MTF %d/%d", safeCompleted, safeTotal));
 
         int textColor;
-        int strokeColor;
         if (confirmed) {
             textColor = COLOR_BUY;
-            strokeColor = COLOR_BUY;
         } else if (scanning) {
             textColor = COLOR_GOLD;
-            strokeColor = COLOR_GOLD;
         } else {
             textColor = COLOR_TEXT_PRIMARY;
-            strokeColor = COLOR_BORDER;
         }
 
-        badge.setTextColor(textColor);
-        badge.setBackground(createSurfaceDrawable(context, COLOR_CARD, strokeColor, 1, 10f));
+        applyClearTextStyle(badge, textColor, 11f, true);
         pulseView(badge);
     }
 
     public static View createCardDivider(Context context) {
         View divider = new View(context);
-        divider.setBackgroundColor(COLOR_BORDER);
+        divider.setBackgroundColor(Color.argb(45, 255, 255, 255));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(context, 1f)));
-        params.topMargin = dp(context, 5f);
-        params.bottomMargin = dp(context, 3f);
+        params.topMargin = dp(context, 6f);
+        params.bottomMargin = dp(context, 6f);
         divider.setLayoutParams(params);
         return divider;
     }
 
     public static FrameLayout wrapWithAiRobotBackdrop(Context context, View foregroundPage) {
         FrameLayout wrapper = new FrameLayout(context);
-        wrapper.setBackgroundColor(Color.TRANSPARENT);
+        wrapper.setBackgroundColor(Color.BLACK);
 
         AiRobotBackgroundView robotBg = new AiRobotBackgroundView(context);
         wrapper.addView(robotBg, new FrameLayout.LayoutParams(
@@ -154,7 +150,8 @@ public final class ForexPilotVisuals {
     }
 
     /**
-     * Fast looping ForexPilot AI Robot background without blue grid/glow/scan overlays.
+     * Fast, clean looping ForexPilot AI Robot background with a sleek/skinny
+     * centered fit and subtle natural float motion.
      */
     public static class AiRobotBackgroundView extends View {
         private final Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -199,13 +196,13 @@ public final class ForexPilotVisuals {
             robotStrokePaint.setStrokeWidth(Math.max(1.5f, 1.4f * d));
             robotStrokePaint.setStrokeCap(Paint.Cap.ROUND);
             robotStrokePaint.setStrokeJoin(Paint.Join.ROUND);
-            robotStrokePaint.setColor(Color.argb(95, 245, 184, 0));
+            robotStrokePaint.setColor(Color.argb(120, 255, 210, 63));
 
             robotFillPaint.setStyle(Paint.Style.FILL);
-            robotFillPaint.setColor(Color.argb(45, 24, 24, 28));
+            robotFillPaint.setColor(Color.argb(40, 20, 20, 24));
 
             eyePaint.setStyle(Paint.Style.FILL);
-            eyePaint.setColor(Color.argb(170, 245, 184, 0));
+            eyePaint.setColor(Color.argb(190, 255, 210, 63));
         }
 
         @Override
@@ -231,329 +228,79 @@ public final class ForexPilotVisuals {
             if (w <= 0 || h <= 0) return;
 
             float d = getResources().getDisplayMetrics().density;
-            canvas.drawColor(Color.parseColor("#08080A"));
+            canvas.drawColor(Color.parseColor("#060608"));
 
             if (robotBitmap != null && !robotBitmap.isRecycled()) {
                 float bw = robotBitmap.getWidth();
                 float bh = robotBitmap.getHeight();
                 if (bw > 0f && bh > 0f) {
-                    float baseScale = Math.max(w / bw, h / bh);
-                    float breathScale = 1.03f + 0.025f * (float) Math.sin(phase * 1.2f);
-                    float scale = baseScale * breathScale;
+                    // Slimmer/sleeker fit so the robot stays defined and unstretched
+                    float fitScale = Math.min(w / bw, h / bh) * 1.12f;
+                    float breathScale = 1.0f + 0.015f * (float) Math.sin(phase * 1.2f);
+                    float scale = fitScale * breathScale;
 
                     float scaledW = bw * scale;
                     float scaledH = bh * scale;
 
-                    float driftX = (float) Math.sin(phase * 0.9f) * (12f * d);
+                    float driftX = (float) Math.sin(phase * 0.8f) * (6f * d);
                     float driftY = (float) Math.cos(phase * 1.1f) * (10f * d);
 
                     float left = (w - scaledW) * 0.5f + driftX;
                     float top = (h - scaledH) * 0.5f + driftY;
                     drawRect.set(left, top, left + scaledW, top + scaledH);
 
-                    int alpha = (int) (180 + 20 * (float) Math.sin(phase * 1.4f));
-                    bitmapPaint.setAlpha(Math.max(150, Math.min(215, alpha)));
+                    int alpha = (int) (185 + 15 * (float) Math.sin(phase * 1.3f));
+                    bitmapPaint.setAlpha(Math.max(160, Math.min(215, alpha)));
                     canvas.drawBitmap(robotBitmap, null, drawRect, bitmapPaint);
                 }
             } else {
-                drawFallbackVectorRobot(canvas, w, h, d);
+                drawFallbackSlimRobot(canvas, w, h, d);
             }
         }
 
-        private void drawFallbackVectorRobot(Canvas canvas, int w, int h, float d) {
-            float cx = w * 0.50f + (float) Math.sin(phase * 0.6f) * (10f * d);
-            float cy = h * 0.46f + (float) Math.cos(phase * 0.8f) * (12f * d);
+        private void drawFallbackSlimRobot(Canvas canvas, int w, int h, float d) {
+            float cx = w * 0.50f + (float) Math.sin(phase * 0.8f) * (6f * d);
+            float cy = h * 0.48f + (float) Math.cos(phase * 1.1f) * (10f * d);
 
-            float headW = Math.min(w * 0.34f, 132f * d);
-            float headH = headW * 0.78f;
+            float headW = Math.min(w * 0.24f, 96f * d);
+            float headH = headW * 0.92f;
             float left = cx - headW * 0.5f;
-            float top = cy - headH * 0.65f;
+            float top = cy - headH * 0.7f;
             RectF headRect = new RectF(left, top, left + headW, top + headH);
 
-            float antTipY = top - 22f * d + (float) Math.sin(phase * 2.2f) * (3f * d);
+            float antTipY = top - 20f * d + (float) Math.sin(phase * 2.0f) * (3f * d);
             canvas.drawLine(cx, top, cx, antTipY, robotStrokePaint);
-            canvas.drawCircle(cx, antTipY, 4.2f * d, eyePaint);
+            canvas.drawCircle(cx, antTipY, 3.8f * d, eyePaint);
 
-            canvas.drawRoundRect(headRect, 22f * d, 22f * d, robotFillPaint);
-            canvas.drawRoundRect(headRect, 22f * d, 22f * d, robotStrokePaint);
+            canvas.drawRoundRect(headRect, 18f * d, 18f * d, robotFillPaint);
+            canvas.drawRoundRect(headRect, 18f * d, 18f * d, robotStrokePaint);
 
             RectF visorRect = new RectF(
-                    left + headW * 0.14f,
-                    top + headH * 0.24f,
-                    left + headW * 0.86f,
-                    top + headH * 0.64f);
-            canvas.drawRoundRect(visorRect, 10f * d, 10f * d, robotFillPaint);
-            canvas.drawRoundRect(visorRect, 10f * d, 10f * d, robotStrokePaint);
+                    left + headW * 0.16f,
+                    top + headH * 0.28f,
+                    left + headW * 0.84f,
+                    top + headH * 0.62f);
+            canvas.drawRoundRect(visorRect, 8f * d, 8f * d, robotStrokePaint);
 
-            float blinkScale = 0.75f + 0.25f * (float) Math.sin(phase * 1.8f);
             float eyeY = visorRect.centerY();
-            float leftEyeX = visorRect.left + visorRect.width() * 0.28f;
-            float rightEyeX = visorRect.left + visorRect.width() * 0.72f;
-            float eyeRx = 8f * d;
-            float eyeRy = 5.5f * d * blinkScale;
-
-            canvas.drawOval(new RectF(leftEyeX - eyeRx, eyeY - eyeRy, leftEyeX + eyeRx, eyeY + eyeRy), eyePaint);
-            canvas.drawOval(new RectF(rightEyeX - eyeRx, eyeY - eyeRy, rightEyeX + eyeRx, eyeY + eyeRy), eyePaint);
+            float leftEyeX = visorRect.left + visorRect.width() * 0.30f;
+            float rightEyeX = visorRect.left + visorRect.width() * 0.70f;
+            canvas.drawCircle(leftEyeX, eyeY, 4.2f * d, eyePaint);
+            canvas.drawCircle(rightEyeX, eyeY, 4.2f * d, eyePaint);
 
             float neckTop = headRect.bottom;
-            float neckBottom = neckTop + 14f * d;
-            canvas.drawRect(cx - 14f * d, neckTop, cx + 14f * d, neckBottom, robotFillPaint);
-            canvas.drawRect(cx - 14f * d, neckTop, cx + 14f * d, neckBottom, robotStrokePaint);
+            float neckBottom = neckTop + 12f * d;
+            canvas.drawRect(cx - 10f * d, neckTop, cx + 10f * d, neckBottom, robotStrokePaint);
 
-            float shoulderW = headW * 1.48f;
-            float shoulderH = headH * 0.72f;
+            float torsoW = headW * 1.18f;
+            float torsoH = headH * 1.15f;
             RectF torsoRect = new RectF(
-                    cx - shoulderW * 0.5f,
+                    cx - torsoW * 0.5f,
                     neckBottom,
-                    cx + shoulderW * 0.5f,
-                    neckBottom + shoulderH);
-            canvas.drawRoundRect(torsoRect, 26f * d, 26f * d, robotFillPaint);
-            canvas.drawRoundRect(torsoRect, 26f * d, 26f * d, robotStrokePaint);
-
-            float coreR = 11f * d + 2f * d * (float) Math.sin(phase * 2.5f);
-            canvas.drawCircle(cx, torsoRect.centerY(), coreR, robotStrokePaint);
-            canvas.drawCircle(cx, torsoRect.centerY(), coreR * 0.45f, eyePaint);
-        }
-    }
-
-    public static class FlagPairBadge extends View {
-        private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private String pair = "EUR/USD";
-
-        public FlagPairBadge(Context context) {
-            super(context);
-            float d = context.getResources().getDisplayMetrics().density;
-            borderPaint.setStyle(Paint.Style.STROKE);
-            borderPaint.setStrokeWidth(Math.max(1.2f, 1.2f * d));
-            borderPaint.setColor(Color.argb(170, 255, 255, 255));
-
-            strokePaint.setStyle(Paint.Style.STROKE);
-            strokePaint.setStrokeCap(Paint.Cap.BUTT);
-        }
-
-        public void setPair(String pairSymbol) {
-            if (pairSymbol != null && !pairSymbol.trim().isEmpty()) {
-                this.pair = pairSymbol.trim().toUpperCase(Locale.US);
-                invalidate();
-            }
-        }
-
-        @Override
-        protected void onDraw(Canvas canvas) {
-            super.onDraw(canvas);
-            int w = getWidth();
-            int h = getHeight();
-            if (w <= 0 || h <= 0) return;
-
-            float d = getResources().getDisplayMetrics().density;
-            float badgeH = Math.min(h * 0.78f, 18f * d);
-            float badgeW = badgeH * 1.42f;
-            float cy = h * 0.5f;
-            float top = cy - badgeH * 0.5f;
-            float bottom = cy + badgeH * 0.5f;
-
-            float left1 = 1.5f * d;
-            float right1 = left1 + badgeW;
-            float left2 = Math.min(w - badgeW - 1.5f * d, left1 + badgeW * 0.68f);
-            float right2 = left2 + badgeW;
-
-            String base = "EUR";
-            String quote = "USD";
-            String[] parts = pair.split("/");
-            if (parts.length == 2) {
-                base = parts[0].trim();
-                quote = parts[1].trim();
-            }
-
-            drawFlagRect(canvas, left1, top, right1, bottom, base, d);
-            drawFlagRect(canvas, left2, top, right2, bottom, quote, d);
-        }
-
-        private void drawFlagRect(Canvas canvas, float left, float top, float right, float bottom, String code, float d) {
-            float fw = right - left;
-            float fh = bottom - top;
-            float radius = Math.min(fw, fh) * 0.22f;
-
-            fillPaint.setShader(null);
-            fillPaint.setColor(COLOR_BG);
-            canvas.drawRoundRect(new RectF(left - 1f * d, top - 1f * d, right + 1f * d, bottom + 1f * d),
-                    radius + 1f * d, radius + 1f * d, fillPaint);
-
-            if ("EUR".equals(code)) {
-                fillPaint.setColor(Color.parseColor("#003399"));
-                canvas.drawRoundRect(new RectF(left, top, right, bottom), radius, radius, fillPaint);
-
-                fillPaint.setColor(Color.parseColor("#FFCC00"));
-                float cx = (left + right) * 0.5f;
-                float cy = (top + bottom) * 0.5f;
-                float sr = Math.min(fw, fh) * 0.28f;
-                for (int i = 0; i < 8; i++) {
-                    double angle = (Math.PI * 2.0 * i) / 8.0;
-                    float sx = cx + (float) Math.cos(angle) * sr;
-                    float sy = cy + (float) Math.sin(angle) * sr;
-                    canvas.drawCircle(sx, sy, Math.max(1.0f, 1.15f * d), fillPaint);
-                }
-            } else if ("GBP".equals(code)) {
-                fillPaint.setColor(Color.parseColor("#012169"));
-                canvas.drawRoundRect(new RectF(left, top, right, bottom), radius, radius, fillPaint);
-
-                float cx = (left + right) * 0.5f;
-                float cy = (top + bottom) * 0.5f;
-
-                strokePaint.setColor(Color.WHITE);
-                strokePaint.setStrokeWidth(Math.max(1.5f, 2.2f * d));
-                canvas.drawLine(left + 1f * d, top + 1f * d, right - 1f * d, bottom - 1f * d, strokePaint);
-                canvas.drawLine(right - 1f * d, top + 1f * d, left + 1f * d, bottom - 1f * d, strokePaint);
-
-                strokePaint.setColor(Color.parseColor("#C8102E"));
-                strokePaint.setStrokeWidth(Math.max(1.0f, 1.1f * d));
-                canvas.drawLine(left + 1f * d, top + 1f * d, right - 1f * d, bottom - 1f * d, strokePaint);
-                canvas.drawLine(right - 1f * d, top + 1f * d, left + 1f * d, bottom - 1f * d, strokePaint);
-
-                float armW = Math.max(2.0f, fh * 0.34f);
-                float redW = Math.max(1.2f, fh * 0.20f);
-
-                fillPaint.setColor(Color.WHITE);
-                canvas.drawRect(left, cy - armW * 0.5f, right, cy + armW * 0.5f, fillPaint);
-                canvas.drawRect(cx - armW * 0.5f, top, cx + armW * 0.5f, bottom, fillPaint);
-
-                fillPaint.setColor(Color.parseColor("#C8102E"));
-                canvas.drawRect(left, cy - redW * 0.5f, right, cy + redW * 0.5f, fillPaint);
-                canvas.drawRect(cx - redW * 0.5f, top, cx + redW * 0.5f, bottom, fillPaint);
-            } else if ("JPY".equals(code)) {
-                fillPaint.setColor(Color.WHITE);
-                canvas.drawRoundRect(new RectF(left, top, right, bottom), radius, radius, fillPaint);
-
-                fillPaint.setColor(Color.parseColor("#BC002D"));
-                float cx = (left + right) * 0.5f;
-                float cy = (top + bottom) * 0.5f;
-                canvas.drawCircle(cx, cy, Math.min(fw, fh) * 0.28f, fillPaint);
-            } else if ("XAU".equals(code)) {
-                LinearGradient barGrad = new LinearGradient(
-                        left, top, right, bottom,
-                        new int[]{
-                                Color.parseColor("#FFF099"),
-                                Color.parseColor("#F5B800"),
-                                Color.parseColor("#B57C00")
-                        },
-                        new float[]{0f, 0.52f, 1f},
-                        Shader.TileMode.CLAMP);
-                fillPaint.setShader(barGrad);
-                canvas.drawRoundRect(new RectF(left, top, right, bottom), radius, radius, fillPaint);
-                fillPaint.setShader(null);
-
-                strokePaint.setColor(Color.argb(170, 255, 248, 190));
-                strokePaint.setStrokeWidth(Math.max(1.0f, 1.0f * d));
-                canvas.drawRoundRect(
-                        new RectF(left + 2.2f * d, top + 2.2f * d, right - 2.2f * d, bottom - 2.2f * d),
-                        Math.max(1.5f, radius * 0.6f), Math.max(1.5f, radius * 0.6f), strokePaint);
-            } else if ("NZD".equals(code)) {
-                fillPaint.setColor(Color.parseColor("#00247D"));
-                canvas.drawRoundRect(new RectF(left, top, right, bottom), radius, radius, fillPaint);
-
-                float starX = left + fw * 0.72f;
-                float cy = (top + bottom) * 0.5f;
-                fillPaint.setColor(Color.parseColor("#CC142B"));
-                canvas.drawCircle(starX, cy - fh * 0.18f, Math.max(1.1f, 1.2f * d), fillPaint);
-                canvas.drawCircle(starX, cy + fh * 0.20f, Math.max(1.1f, 1.2f * d), fillPaint);
-            } else {
-                int stripes = 7;
-                float stripeH = fh / stripes;
-                for (int i = 0; i < stripes; i++) {
-                    fillPaint.setColor(i % 2 == 0 ? Color.parseColor("#B22234") : Color.WHITE);
-                    float sy1 = top + i * stripeH;
-                    float sy2 = top + (i + 1) * stripeH;
-                    canvas.drawRect(left, sy1, right, sy2, fillPaint);
-                }
-                fillPaint.setColor(Color.parseColor("#3C3B6E"));
-                canvas.drawRect(left, top, left + fw * 0.48f, top + fh * 0.56f, fillPaint);
-            }
-
-            canvas.drawRoundRect(new RectF(left, top, right, bottom), radius, radius, borderPaint);
-        }
-    }
-
-    public static class SparklineView extends View {
-        private final List<Double> values = new ArrayList<>();
-        private final Paint linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path sparkPath = new Path();
-        private int strokeColor = COLOR_BUY;
-
-        public SparklineView(Context context) {
-            super(context);
-            float density = context.getResources().getDisplayMetrics().density;
-            linePaint.setStyle(Paint.Style.STROKE);
-            linePaint.setStrokeWidth(Math.max(2f, 1.8f * density));
-            linePaint.setStrokeCap(Paint.Cap.ROUND);
-            linePaint.setStrokeJoin(Paint.Join.ROUND);
-
-            dotPaint.setStyle(Paint.Style.FILL);
-        }
-
-        public void setSeries(List<Double> series, int color) {
-            values.clear();
-            if (series != null) {
-                for (Double item : series) {
-                    if (item != null && !Double.isNaN(item) && !Double.isInfinite(item)) {
-                        values.add(item);
-                    }
-                }
-            }
-            strokeColor = color;
-            invalidate();
-        }
-
-        @Override
-        protected void onDraw(Canvas canvas) {
-            super.onDraw(canvas);
-            int count = values.size();
-            if (count < 2) return;
-
-            int w = getWidth();
-            int h = getHeight();
-            if (w <= 0 || h <= 0) return;
-
-            double min = Double.POSITIVE_INFINITY;
-            double max = Double.NEGATIVE_INFINITY;
-            for (int i = 0; i < count; i++) {
-                double v = values.get(i);
-                if (v < min) min = v;
-                if (v > max) max = v;
-            }
-            if (!Double.isFinite(min) || !Double.isFinite(max)) return;
-
-            double span = (max - min) == 0.0 ? 1.0 : (max - min);
-
-            linePaint.setColor(strokeColor);
-            dotPaint.setColor(strokeColor);
-            sparkPath.reset();
-
-            float density = getResources().getDisplayMetrics().density;
-            float pad = 2.5f * density;
-            float usableW = Math.max(1f, w - pad * 2f);
-            float usableH = Math.max(1f, h - pad * 2f);
-
-            float lastX = pad;
-            float lastY = h - pad;
-
-            for (int i = 0; i < count; i++) {
-                float x = (i / (float) (count - 1)) * usableW + pad;
-                float norm = (float) ((values.get(i) - min) / span);
-                float y = h - pad - norm * usableH;
-                if (i == 0) {
-                    sparkPath.moveTo(x, y);
-                } else {
-                    sparkPath.lineTo(x, y);
-                }
-                lastX = x;
-                lastY = y;
-            }
-
-            canvas.drawPath(sparkPath, linePaint);
-            canvas.drawCircle(lastX, lastY, Math.max(2.5f, 2.6f * density), dotPaint);
+                    cx + torsoW * 0.5f,
+                    neckBottom + torsoH);
+            canvas.drawRoundRect(torsoRect, 20f * d, 20f * d, robotFillPaint);
+            canvas.drawRoundRect(torsoRect, 20f * d, 20f * d, robotStrokePaint);
         }
     }
 }
