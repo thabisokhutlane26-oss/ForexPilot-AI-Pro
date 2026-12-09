@@ -138,7 +138,7 @@ public class MainActivity extends Activity {
     private TextView sydneySessionText, tokyoSessionText;
     private TextView londonSessionText, newYorkSessionText;
 
-    // Home 2x2 watch cards & market cache
+    // Home 5-item live quote list & market cache
     private final Map<String, WatchCardRefs> watchCardMap = new LinkedHashMap<>();
     private final Map<String, List<Candle>> latestCandlesByPair = new LinkedHashMap<>();
     private final Map<String, Signal> collectedSignalsByPair = new LinkedHashMap<>();
@@ -209,8 +209,9 @@ public class MainActivity extends Activity {
     private final List<MultiTimeframeEngine.TimeframeResult> mtfResults = new ArrayList<>();
     private int mtfRequestIndex = 0;
 
+    // 5 live quotes displayed on Home in a vertical list
     private final String[] homeWatchPairs = {
-            "EUR/USD", "GBP/USD", "USD/JPY", "XAU/USD"
+            "EUR/USD", "GBP/USD", "USD/JPY", "XAU/USD", "NZD/USD"
     };
 
     private final String[] markets = {
@@ -536,10 +537,10 @@ public class MainActivity extends Activity {
         LinearLayout analysis = createPage(PAGE_ANALYSIS);
         LinearLayout trade = createPage(PAGE_TRADE_PLAN);
 
-        // ==================== 1. HOME SCREEN (TEXT-ONLY FLOATING LAYOUT) ====================
+        // ==================== 1. HOME SCREEN (5-ITEM LIVE QUOTE LIST) ====================
         LinearLayout heroBanner = new LinearLayout(this);
         heroBanner.setOrientation(LinearLayout.VERTICAL);
-        heroBanner.setPadding(dp(6), dp(6), dp(6), dp(6));
+        heroBanner.setPadding(dp(6), dp(4), dp(6), dp(4));
         heroBanner.setBackgroundColor(Color.TRANSPARENT);
 
         heroBanner.addView(createText("AI POWERED SIGNALS", 15, WHITE, true));
@@ -551,15 +552,15 @@ public class MainActivity extends Activity {
         nextMarketText = createText("SCANNER • READY", 10, MUTED, true);
         heroBanner.addView(nextMarketText, params(2));
 
-        home.addView(heroBanner, params(2));
+        home.addView(heroBanner, params(1));
 
         // Market Watch Header Row
         LinearLayout watchHeaderRow = new LinearLayout(this);
         watchHeaderRow.setOrientation(LinearLayout.HORIZONTAL);
         watchHeaderRow.setGravity(Gravity.CENTER_VERTICAL);
-        watchHeaderRow.setPadding(dp(6), dp(5), dp(6), dp(2));
+        watchHeaderRow.setPadding(dp(6), dp(4), dp(6), dp(2));
 
-        TextView watchTitle = createText("Market Watch", 14, WHITE, true);
+        TextView watchTitle = createText("Market Watch (5)", 14, WHITE, true);
         watchHeaderRow.addView(watchTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView livePricesLink = createText("Live Prices ›", 11, GOLD, true);
@@ -572,37 +573,32 @@ public class MainActivity extends Activity {
         watchHeaderRow.addView(livePricesLink);
         home.addView(watchHeaderRow);
 
-        // 2x2 Market Watch Grid (Transparent slots over robot)
-        LinearLayout watchGridBox = new LinearLayout(this);
-        watchGridBox.setOrientation(LinearLayout.VERTICAL);
+        // Vertical List of 5 Live Quotes
+        ScrollView watchScroll = new ScrollView(this);
+        watchScroll.setVerticalScrollBarEnabled(false);
 
-        LinearLayout gridRow1 = new LinearLayout(this);
-        gridRow1.setOrientation(LinearLayout.HORIZONTAL);
-        gridRow1.addView(createWatchCard(homeWatchPairs[0]), weightFillParams(0, 0, dp(4), dp(4)));
-        gridRow1.addView(createWatchCard(homeWatchPairs[1]), weightFillParams(dp(4), 0, 0, dp(4)));
+        LinearLayout watchListBox = new LinearLayout(this);
+        watchListBox.setOrientation(LinearLayout.VERTICAL);
 
-        LinearLayout.LayoutParams row1Params = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
-        watchGridBox.addView(gridRow1, row1Params);
+        for (int i = 0; i < homeWatchPairs.length; i++) {
+            String pair = homeWatchPairs[i];
+            watchListBox.addView(createWatchListRow(pair), params(i == 0 ? 0 : 3));
+            if (i < homeWatchPairs.length - 1) {
+                watchListBox.addView(ForexPilotVisuals.createCardDivider(this));
+            }
+        }
 
-        LinearLayout gridRow2 = new LinearLayout(this);
-        gridRow2.setOrientation(LinearLayout.HORIZONTAL);
-        gridRow2.addView(createWatchCard(homeWatchPairs[2]), weightFillParams(0, dp(4), dp(4), 0));
-        gridRow2.addView(createWatchCard(homeWatchPairs[3]), weightFillParams(dp(4), dp(4), 0, 0));
+        watchScroll.addView(watchListBox);
 
-        LinearLayout.LayoutParams row2Params = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
-        watchGridBox.addView(gridRow2, row2Params);
-
-        LinearLayout.LayoutParams watchGridBoxParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 0.88f);
-        watchGridBoxParams.topMargin = dp(2);
-        home.addView(watchGridBox, watchGridBoxParams);
+        LinearLayout.LayoutParams watchListBoxParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.05f);
+        watchListBoxParams.topMargin = dp(2);
+        home.addView(watchScroll, watchListBoxParams);
 
         // Latest AI Signal Section (Transparent text-only)
         LinearLayout latestSignalCard = new LinearLayout(this);
         latestSignalCard.setOrientation(LinearLayout.VERTICAL);
-        latestSignalCard.setPadding(dp(6), dp(7), dp(6), dp(7));
+        latestSignalCard.setPadding(dp(6), dp(6), dp(6), dp(6));
         latestSignalCard.setBackgroundColor(Color.TRANSPARENT);
         latestSignalCard.setOnClickListener(v -> {
             playTapSound();
@@ -631,7 +627,7 @@ public class MainActivity extends Activity {
         pairBadgeRow.setOrientation(LinearLayout.HORIZONTAL);
         pairBadgeRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        latestPairText = createText(selectedMarket, 16, WHITE, true);
+        latestPairText = createText(selectedMarket, 15, WHITE, true);
         pairBadgeRow.addView(latestPairText);
 
         latestFlagBadge = new ForexPilotVisuals.FlagPairBadge(this);
@@ -655,7 +651,7 @@ public class MainActivity extends Activity {
         rrParams.leftMargin = dp(6);
         pairBadgeRow.addView(latestRrText, rrParams);
 
-        latestSignalCard.addView(pairBadgeRow, params(4));
+        latestSignalCard.addView(pairBadgeRow, params(3));
 
         LinearLayout levelsInlineRow = new LinearLayout(this);
         levelsInlineRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -675,12 +671,12 @@ public class MainActivity extends Activity {
         levelsInlineRow.addView(latestEntryText);
         levelsInlineRow.addView(latestSlText, slParams);
         levelsInlineRow.addView(latestTpText, tpParams);
-        latestSignalCard.addView(levelsInlineRow, params(4));
+        latestSignalCard.addView(levelsInlineRow, params(3));
 
         latestSignalCard.addView(ForexPilotVisuals.createCardDivider(this));
 
         latestStatusText = createText("STATUS • AWAITING MTF CONFIRMATION", 10, YELLOW, true);
-        latestSignalCard.addView(latestStatusText, params(3));
+        latestSignalCard.addView(latestStatusText, params(2));
 
         homeTradeStyleText = createText("TRADE STYLE • WAIT", 11, YELLOW, true);
         latestSignalCard.addView(homeTradeStyleText, params(2));
@@ -695,7 +691,7 @@ public class MainActivity extends Activity {
         homeStyleReasonText.setMaxLines(2);
         latestSignalCard.addView(homeStyleReasonText, params(1));
 
-        home.addView(latestSignalCard, params(6));
+        home.addView(latestSignalCard, params(4));
 
         // Scan Markets Text Action
         scanButton = new Button(this);
@@ -704,8 +700,8 @@ public class MainActivity extends Activity {
         scanButton.setTextColor(GOLD);
         scanButton.setAllCaps(false);
         scanButton.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        scanButton.setMinHeight(dp(42));
-        scanButton.setMinimumHeight(dp(42));
+        scanButton.setMinHeight(dp(40));
+        scanButton.setMinimumHeight(dp(40));
         scanButton.setBackgroundColor(Color.TRANSPARENT);
         scanButton.setShadowLayer(6f, 0f, 2f, Color.BLACK);
         scanButton.setOnClickListener(v -> {
@@ -713,7 +709,7 @@ public class MainActivity extends Activity {
             ForexPilotVisuals.pulseView(scanButton);
             scanAllMarkets();
         });
-        home.addView(scanButton, params(4));
+        home.addView(scanButton, params(3));
 
         // ==================== 2. CHARTS SCREEN ====================
         LinearLayout chartTopBar = createCompactCard();
@@ -1150,54 +1146,66 @@ public class MainActivity extends Activity {
         syncLatestSignalCard();
     }
 
-    private LinearLayout createWatchCard(String pair) {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setPadding(dp(8), dp(6), dp(8), dp(6));
-        card.setBackgroundColor(Color.TRANSPARENT);
+    private LinearLayout createWatchListRow(String pair) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(8), dp(6), dp(8), dp(6));
+        row.setBackgroundColor(Color.TRANSPARENT);
 
-        LinearLayout topRow = new LinearLayout(this);
-        topRow.setOrientation(LinearLayout.HORIZONTAL);
-        topRow.setGravity(Gravity.CENTER_VERTICAL);
+        // Left column: pair name, badge, timeframe, H/L range
+        LinearLayout leftCol = new LinearLayout(this);
+        leftCol.setOrientation(LinearLayout.VERTICAL);
 
-        TextView pairLabel = createText(pair, 12, WHITE, true);
-        topRow.addView(pairLabel);
+        LinearLayout topLine = new LinearLayout(this);
+        topLine.setOrientation(LinearLayout.HORIZONTAL);
+        topLine.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView pairLabel = createText(pair, 13, WHITE, true);
+        topLine.addView(pairLabel);
 
         ForexPilotVisuals.FlagPairBadge flagBadge = new ForexPilotVisuals.FlagPairBadge(this);
         flagBadge.setPair(pair);
-        LinearLayout.LayoutParams flagParams = new LinearLayout.LayoutParams(dp(42), dp(20));
+        LinearLayout.LayoutParams flagParams = new LinearLayout.LayoutParams(dp(40), dp(18));
         flagParams.leftMargin = dp(5);
-        topRow.addView(flagBadge, flagParams);
+        topLine.addView(flagBadge, flagParams);
 
         TextView tfTag = createText(selectedTimeframe, 9, MUTED, true);
         LinearLayout.LayoutParams tfParams = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tfTag.setGravity(Gravity.END);
-        topRow.addView(tfTag, tfParams);
-        card.addView(topRow);
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tfParams.leftMargin = dp(6);
+        topLine.addView(tfTag, tfParams);
 
-        TextView priceView = createText("--", 15, WHITE, true);
-        card.addView(priceView, params(2));
+        leftCol.addView(topLine);
 
         TextView rangeView = createText("H/L --", 9, MUTED, false);
-        card.addView(rangeView, params(1));
+        leftCol.addView(rangeView, params(1));
 
-        LinearLayout bottomRow = new LinearLayout(this);
-        bottomRow.setOrientation(LinearLayout.HORIZONTAL);
-        bottomRow.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(leftCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        // Middle/Right column: live price & % delta
+        LinearLayout priceCol = new LinearLayout(this);
+        priceCol.setOrientation(LinearLayout.VERTICAL);
+        priceCol.setGravity(Gravity.END);
+
+        TextView priceView = createText("--", 14, WHITE, true);
+        priceCol.addView(priceView);
 
         TextView changeView = createText("—", 10, MUTED, true);
-        bottomRow.addView(changeView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        priceCol.addView(changeView, params(1));
 
+        LinearLayout.LayoutParams priceColParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        priceColParams.rightMargin = dp(8);
+        row.addView(priceCol, priceColParams);
+
+        // Far right: mini sparkline
         ForexPilotVisuals.SparklineView sparkline = new ForexPilotVisuals.SparklineView(this);
-        bottomRow.addView(sparkline, new LinearLayout.LayoutParams(dp(48), dp(18)));
+        row.addView(sparkline, new LinearLayout.LayoutParams(dp(50), dp(22)));
 
-        card.addView(bottomRow, params(2));
-
-        card.setOnClickListener(v -> {
+        row.setOnClickListener(v -> {
             playTapSound();
-            ForexPilotVisuals.pulseView(card);
+            ForexPilotVisuals.pulseView(row);
             selectedMarket = pair;
             if (chartPairSpinner != null) {
                 int idx = indexOf(markets, pair);
@@ -1217,10 +1225,10 @@ public class MainActivity extends Activity {
         refs.changeView = changeView;
         refs.rangeView = rangeView;
         refs.sparklineView = sparkline;
-        refs.cardView = card;
+        refs.cardView = row;
         watchCardMap.put(pair, refs);
 
-        return card;
+        return row;
     }
 
     private LinearLayout createCompactSettingsTile(
@@ -2672,13 +2680,6 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         p.setMargins(dp(3), 0, dp(3), 0);
-        return p;
-    }
-
-    private LinearLayout.LayoutParams weightFillParams(int leftMargin, int topMargin, int rightMargin, int bottomMargin) {
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
-        p.setMargins(leftMargin, topMargin, rightMargin, bottomMargin);
         return p;
     }
 
