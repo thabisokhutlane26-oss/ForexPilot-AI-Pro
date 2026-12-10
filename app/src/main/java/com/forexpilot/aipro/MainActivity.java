@@ -64,22 +64,11 @@ public class MainActivity extends Activity {
     private static final TimeZone SAST_TZ = TimeZone.getTimeZone("Africa/Johannesburg");
     private static final TimeZone NY_TZ = TimeZone.getTimeZone("America/New_York");
 
-    private static final ThreadLocal<SimpleDateFormat> SAST_TIME_FMT =
-            ThreadLocal.withInitial(() -> {
-                SimpleDateFormat fmt = new SimpleDateFormat("HH:mm:ss", Locale.ENGLISH);
-                fmt.setTimeZone(SAST_TZ);
-                return fmt;
-            });
-
-    private static final ThreadLocal<SimpleDateFormat> SAST_DATE_FMT =
-            ThreadLocal.withInitial(() -> {
-                SimpleDateFormat fmt = new SimpleDateFormat("EEEE • dd MMMM yyyy", Locale.ENGLISH);
-                fmt.setTimeZone(SAST_TZ);
-                return fmt;
-            });
-
-    private static final ThreadLocal<SimpleDateFormat> HM_FMT =
-            ThreadLocal.withInitial(() -> new SimpleDateFormat("HH:mm", Locale.ENGLISH));
+    private static SimpleDateFormat createDateFormatter(String pattern, TimeZone timeZone) {
+        SimpleDateFormat formatter = new SimpleDateFormat(pattern, Locale.ENGLISH);
+        formatter.setTimeZone((TimeZone) timeZone.clone());
+        return formatter;
+    }
 
     private ForexChartView forexChartView;
     private SignalRepository signalRepository;
@@ -1948,8 +1937,9 @@ public class MainActivity extends Activity {
     private void updateTimeAndSessions() {
         Date now = new Date();
 
-        String timeStr = SAST_TIME_FMT.get().format(now);
-        String dateStr = SAST_DATE_FMT.get().format(now).toUpperCase(Locale.ENGLISH);
+        String timeStr = createDateFormatter("HH:mm:ss", SAST_TZ).format(now);
+        String dateStr = createDateFormatter("EEEE • dd MMMM yyyy", SAST_TZ)
+                .format(now).toUpperCase(Locale.ENGLISH);
 
         if (clockText != null) {
             clockText.setText(timeStr + " SAST");
@@ -2033,12 +2023,8 @@ public class MainActivity extends Activity {
         boolean weekend = day == Calendar.SATURDAY || day == Calendar.SUNDAY;
         boolean open = !weekend && minutes >= openHour * 60 && minutes < closeHour * 60;
 
-        SimpleDateFormat hm = HM_FMT.get();
-        hm.setTimeZone(zone);
-        String localTime = hm.format(now);
-
-        hm.setTimeZone(SAST_TZ);
-        String sastTime = hm.format(now);
+        String localTime = createDateFormatter("HH:mm", zone).format(now);
+        String sastTime = createDateFormatter("HH:mm", SAST_TZ).format(now);
 
         view.setText("● " + name + " • " + (open ? "OPEN" : "CLOSED")
                 + " • " + localTime + " (" + sastTime + " SAST)");
@@ -2510,14 +2496,6 @@ public class MainActivity extends Activity {
             syncLatestSignalCard();
         }
     }
-
-    private void finishMtfWithWait(String reason) {
-        cancelMtfWatchdog();
-        mtfGeneration++;
-        mtfScanning = false;
-        pendingPrimarySignal = null;
-
-        resetTradeStyleDisplay();
 
         if (signalText != null) {
             signalText.setText("WAIT");
