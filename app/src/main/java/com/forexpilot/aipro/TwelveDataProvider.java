@@ -17,16 +17,15 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TimeZone;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.TimeUnit;
 
 public class TwelveDataProvider
         implements MarketDataProvider, MarketQuoteProvider {
@@ -37,15 +36,32 @@ public class TwelveDataProvider
     private static final String QUOTE_URL =
             "https://api.twelvedata.com/quote";
 
-    private static final long CACHE_DURATION_MS = 15L * 60L * 1000L;
-    private static final long MIN_REQUEST_INTERVAL_MS = 8_000L;
-    private static final long COOLDOWN_DURATION_MS = 15L * 60L * 1000L;
+    private static final long CACHE_DURATION_MS =
+            15L * 60L * 1000L;
+
+    private static final long MIN_REQUEST_INTERVAL_MS =
+            8_000L;
+
+    private static final long COOLDOWN_DURATION_MS =
+            15L * 60L * 1000L;
 
     private static final int CONNECTION_TIMEOUT_MS = 15_000;
     private static final int READ_TIMEOUT_MS = 15_000;
     private static final int OUTPUT_SIZE = 200;
 
+    /*
+     * Lock order:
+     *
+     * 1. deliveryLock
+     * 2. queueLock
+     *
+     * Normal request registration uses queueLock only.
+     * Callback completion and stop() use deliveryLock first.
+     *
+     * Callbacks are never invoked while queueLock is held.
+     */
     private final Object queueLock = new Object();
+    private final Object deliveryLock = new Object();
 
     private volatile boolean stopped = false;
 
@@ -54,41 +70,50 @@ public class TwelveDataProvider
     private final ExecutorService requestExecutor =
             Executors.newSingleThreadExecutor(runnable -> {
                 Thread thread = new Thread(
-                        runnable, "TwelveData-SingleQueue");
+                        runnable,
+                        "TwelveData-SingleQueue"
+                );
                 thread.setDaemon(true);
                 return thread;
             });
 
-    private final ConcurrentHashMap<String, CacheEntry> cache =
-            new ConcurrentHashMap<>();
-
-    private final Map<String, List<MarketDataManager.MarketDataCallback>>
-            inFlight = new HashMap<>();
-
-    private final ConcurrentHashMap<String, QuoteCacheEntry>
-            quoteCache = new ConcurrentHashMap<>();
-
-    private final Map<String, List<MarketQuoteProvider.QuoteCallback>>
-            quoteInFlight = new HashMap<>();
+    private volatile HttpURLConnection activeConnection;
 
     private long lastNetworkRequestAtMs = 0L;
     private long cooldownUntilMs = 0L;
 
-    private static final ThreadLocal<SimpleDateFormat[]> DATE_FORMATS =
-            ThreadLocal.withInitial(() -> {
-                TimeZone utc = TimeZone.getTimeZone("UTC");
-                SimpleDateFormat dateTime = new SimpleDateFormat(
-                        "yyyy-MM-dd HH:mm:ss", Locale.US);
-                dateTime.setLenient(false);
-                dateTime.setTimeZone(utc);
+    /*
+     * All cache and in-flight collections are protected by queueLock.
+     * This avoids mixing synchronized maps with ordinary maps.
+     */
+    private final Map<String, CacheEntry> cache =
+            new HashMap<>();
 
-                SimpleDateFormat dateOnly = new SimpleDateFormat(
-                        "yyyy-MM-dd", Locale.US);
-                dateOnly.setLenient(false);
-                dateOnly.setTimeZone(utc);
+    private final Map<String, QuoteCacheEntry> quoteCache =
+            new HashMap<>();
 
-                return new SimpleDateFormat[]{dateTime, dateOnly};
-            });
+    private final Map<String, List<CandleSubscriber>> inFlight =
+            new HashMap<>();
+
+    private final Map<String, List<QuoteSubscriber>> quoteInFlight =
+            new HashMap<>();
+
+    /*
+     * These sets contain every accepted request that has not yet
+     * received a terminal callback.
+     *
+     * IdentityHashMap is intentional: two requests may use the same
+     * callback object but must still complete independently.
+     */
+    private final Set<CandleSubscriber> pendingCandleSubscribers =
+            Collections.newSetFromMap(
+                    new IdentityHashMap<CandleSubscriber, Boolean>()
+            );
+
+    private final Set<QuoteSubscriber> pendingQuoteSubscribers =
+            Collections.newSetFromMap(
+                    new IdentityHashMap<QuoteSubscriber, Boolean>()
+            );
 
     private static class CacheEntry {
         final List<Candle> candles;
@@ -101,7 +126,7 @@ public class TwelveDataProvider
 
         boolean isFresh(long nowMs) {
             return nowMs >= savedAt
-                    && (nowMs - savedAt) < CACHE_DURATION_MS
+                    && nowMs - savedAt < CACHE_DURATION_MS
                     && !candles.isEmpty();
         }
     }
@@ -126,7 +151,32 @@ public class TwelveDataProvider
 
         boolean isFresh(long nowMs) {
             return nowMs >= savedAt
-                    && (nowMs - savedAt) < CACHE_DURATION_MS;
+                    && nowMs - savedAt < CACHE_DURATION_MS;
+        }
+    }
+
+    private static class CandleSubscriber {
+        final MarketDataManager.MarketDataCallback callback;
+        boolean completed = false;
+
+        CandleSubscriber(
+                MarketDataManager.MarketDataCallback callback
+        ) {
+            this.callback = callback;
+        }
+    }
+
+    private static class QuoteSubscriber {
+        final String symbol;
+        final MarketQuoteProvider.QuoteCallback callback;
+        boolean completed = false;
+
+        QuoteSubscriber(
+                String symbol,
+                MarketQuoteProvider.QuoteCallback callback
+        ) {
+            this.symbol = symbol;
+            this.callback = callback;
         }
     }
 
@@ -134,16 +184,25 @@ public class TwelveDataProvider
         this.apiKey = apiKey == null ? "" : apiKey.trim();
     }
 
+    // ---------------------------------------------------------
+    // CANDLE REQUESTS
+    // ---------------------------------------------------------
+
     @Override
     public void requestCandles(
             String symbol,
             String timeframe,
             MarketDataManager.MarketDataCallback callback
     ) {
-        if (callback == null) return;
+        if (callback == null) {
+            return;
+        }
 
-        if (stopped || requestExecutor.isShutdown()) {
-            safeError(callback, "MARKET DATA PROVIDER STOPPED.");
+        if (stopped) {
+            safeDirectCandleError(
+                    callback,
+                    "MARKET DATA PROVIDER STOPPED."
+            );
             return;
         }
 
@@ -151,501 +210,327 @@ public class TwelveDataProvider
         final String interval = convertTimeframe(timeframe);
 
         if (normalizedSymbol == null || interval == null) {
-            safeError(callback, "UNSUPPORTED SYMBOL OR TIMEFRAME.");
+            safeDirectCandleError(
+                    callback,
+                    "UNSUPPORTED SYMBOL OR TIMEFRAME."
+            );
             return;
         }
 
         if (apiKey.isEmpty()) {
-            safeError(callback,
-                    "API KEY NOT CONFIGURED. CHECK TWELVE DATA SETTINGS.");
+            safeDirectCandleError(
+                    callback,
+                    "API KEY NOT CONFIGURED. CHECK TWELVE DATA SETTINGS."
+            );
             return;
         }
 
-        final String cacheKey = normalizedSymbol + "|" + interval;
-        final List<MarketDataManager.MarketDataCallback> callbacks;
+        final String cacheKey =
+                normalizedSymbol + "|" + interval;
+
+        final CandleSubscriber subscriber =
+                new CandleSubscriber(callback);
+
+        List<CandleSubscriber> groupToSchedule = null;
+        List<Candle> immediateCandles = null;
+        String immediateError = null;
+        boolean providerStopped = false;
 
         synchronized (queueLock) {
-            if (stopped || requestExecutor.isShutdown()) {
-                safeError(callback, "MARKET DATA PROVIDER STOPPED.");
-                return;
-            }
+            if (stopped) {
+                providerStopped = true;
+            } else {
+                pendingCandleSubscribers.add(subscriber);
 
-            long now = System.currentTimeMillis();
-            CacheEntry cached = cache.get(cacheKey);
+                long now = System.currentTimeMillis();
+                CacheEntry cached = cache.get(cacheKey);
 
-            if (cached != null && cached.isFresh(now)) {
-                deliverCandles(
-                        cached.candles,
-                        singletonCallback(callback)
-                );
-                return;
-            }
+                if (cached != null && cached.isFresh(now)) {
+                    immediateCandles =
+                            new ArrayList<>(cached.candles);
 
-            if (isCoolingDownLocked(now)) {
-                String cooldownMsg = buildCooldownMessage(now);
-                if (cached != null && !cached.candles.isEmpty()) {
-                    deliverCandles(
-                            cached.candles,
-                            singletonCallback(callback)
-                    );
+                } else if (isCoolingDownLocked(now)) {
+                    if (cached != null
+                            && !cached.candles.isEmpty()) {
+
+                        immediateCandles =
+                                new ArrayList<>(cached.candles);
+                    } else {
+                        immediateError =
+                                buildCooldownMessageLocked(now);
+                    }
+
                 } else {
-                    safeError(callback, cooldownMsg);
+                    List<CandleSubscriber> existing =
+                            inFlight.get(cacheKey);
+
+                    if (existing != null) {
+                        existing.add(subscriber);
+                    } else {
+                        groupToSchedule = new ArrayList<>();
+                        groupToSchedule.add(subscriber);
+                        inFlight.put(cacheKey, groupToSchedule);
+                    }
                 }
-                return;
             }
-
-            List<MarketDataManager.MarketDataCallback> existing =
-                    inFlight.get(cacheKey);
-
-            if (existing != null) {
-                existing.add(callback);
-                return;
-            }
-
-            callbacks = new ArrayList<>();
-            callbacks.add(callback);
-            inFlight.put(cacheKey, callbacks);
         }
 
-        try {
-            requestExecutor.execute(() ->
-                    fetchCandles(
-                            cacheKey,
-                            normalizedSymbol,
-                            interval,
-                            callbacks
-                    )
+        if (providerStopped) {
+            safeDirectCandleError(
+                    callback,
+                    "MARKET DATA PROVIDER STOPPED."
             );
-        } catch (RejectedExecutionException exception) {
-            List<MarketDataManager.MarketDataCallback> removed;
-            synchronized (queueLock) {
-                removed = removeInFlightCandlesLocked(cacheKey, callbacks);
-            }
+            return;
+        }
 
-            notifyError(
-                    removed,
-                    stopped || requestExecutor.isShutdown()
-                            ? "MARKET DATA PROVIDER STOPPED."
-                            : "MARKET DATA QUEUE IS BUSY. PLEASE TRY AGAIN."
+        if (immediateCandles != null) {
+            completeCandleSuccess(
+                    subscriber,
+                    immediateCandles
             );
+            return;
+        }
+
+        if (immediateError != null) {
+            completeCandleError(
+                    subscriber,
+                    immediateError
+            );
+            return;
+        }
+
+        if (groupToSchedule != null) {
+            final List<CandleSubscriber> exactGroup =
+                    groupToSchedule;
+
+            try {
+                requestExecutor.execute(() ->
+                        fetchCandles(
+                                cacheKey,
+                                normalizedSymbol,
+                                interval,
+                                exactGroup
+                        )
+                );
+
+            } catch (RejectedExecutionException exception) {
+                finishCandleGroupError(
+                        cacheKey,
+                        exactGroup,
+                        stopped
+                                ? "MARKET DATA PROVIDER STOPPED."
+                                : "MARKET DATA QUEUE IS BUSY. PLEASE TRY AGAIN."
+                );
+            }
         }
     }
+
+    // ---------------------------------------------------------
+    // QUOTE REQUESTS
+    // ---------------------------------------------------------
 
     @Override
     public void requestQuote(
             String symbol,
             MarketQuoteProvider.QuoteCallback callback
     ) {
-        if (callback == null) return;
+        if (callback == null) {
+            return;
+        }
 
-        if (stopped || requestExecutor.isShutdown()) {
-            safeQuoteError(symbol, callback,
-                    "MARKET DATA PROVIDER STOPPED.");
+        if (stopped) {
+            safeDirectQuoteError(
+                    symbol,
+                    callback,
+                    "MARKET DATA PROVIDER STOPPED."
+            );
             return;
         }
 
         final String normalizedSymbol = normalizeSymbol(symbol);
 
         if (normalizedSymbol == null) {
-            safeQuoteError(symbol, callback,
-                    "UNSUPPORTED MARKET SYMBOL.");
+            safeDirectQuoteError(
+                    symbol,
+                    callback,
+                    "UNSUPPORTED MARKET SYMBOL."
+            );
             return;
         }
 
         if (apiKey.isEmpty()) {
-            safeQuoteError(normalizedSymbol, callback,
-                    "API KEY NOT CONFIGURED.");
+            safeDirectQuoteError(
+                    normalizedSymbol,
+                    callback,
+                    "API KEY NOT CONFIGURED."
+            );
             return;
         }
 
-        final List<MarketQuoteProvider.QuoteCallback> callbacks;
+        final QuoteSubscriber subscriber =
+                new QuoteSubscriber(normalizedSymbol, callback);
+
+        List<QuoteSubscriber> groupToSchedule = null;
+        QuoteCacheEntry immediateQuote = null;
+        String immediateError = null;
+        boolean providerStopped = false;
 
         synchronized (queueLock) {
-            if (stopped || requestExecutor.isShutdown()) {
-                safeQuoteError(normalizedSymbol, callback,
-                        "MARKET DATA PROVIDER STOPPED.");
-                return;
-            }
-
-            long now = System.currentTimeMillis();
-            QuoteCacheEntry cached = quoteCache.get(normalizedSymbol);
-
-            if (cached != null && cached.isFresh(now)) {
-                safeQuoteReceived(
-                        normalizedSymbol,
-                        cached.price,
-                        cached.percentChange,
-                        cached.quoteTimestamp,
-                        callback
-                );
-                return;
-            }
-
-            if (isCoolingDownLocked(now)) {
-                String cooldownMsg = buildCooldownMessage(now);
-                if (cached != null) {
-                    safeQuoteReceived(
-                            normalizedSymbol,
-                            cached.price,
-                            cached.percentChange,
-                            cached.quoteTimestamp,
-                            callback
-                    );
-                } else {
-                    safeQuoteError(normalizedSymbol, callback, cooldownMsg);
-                }
-                return;
-            }
-
-            List<MarketQuoteProvider.QuoteCallback> existing =
-                    quoteInFlight.get(normalizedSymbol);
-
-            if (existing != null) {
-                existing.add(callback);
-                return;
-            }
-
-            callbacks = new ArrayList<>();
-            callbacks.add(callback);
-            quoteInFlight.put(normalizedSymbol, callbacks);
-        }
-
-        try {
-            requestExecutor.execute(() ->
-                    fetchQuote(normalizedSymbol, callbacks)
-            );
-        } catch (RejectedExecutionException exception) {
-            List<MarketQuoteProvider.QuoteCallback> removed;
-            synchronized (queueLock) {
-                removed = removeInFlightQuotesLocked(
-                        normalizedSymbol, callbacks);
-            }
-
-            notifyQuoteError(
-                    normalizedSymbol,
-                    removed,
-                    stopped || requestExecutor.isShutdown()
-                            ? "MARKET DATA PROVIDER STOPPED."
-                            : "QUOTE REQUEST QUEUE IS BUSY."
-            );
-        }
-    }
-
-    private void fetchQuote(
-            String symbol,
-            List<MarketQuoteProvider.QuoteCallback> callbacks
-    ) {
-        HttpURLConnection connection = null;
-
-        try {
-            if (stopped || Thread.currentThread().isInterrupted()) {
-                failInFlightQuotes(symbol, callbacks,
-                        "MARKET DATA PROVIDER STOPPED.");
-                return;
-            }
-
-            long nowBeforeSpacing = System.currentTimeMillis();
-            synchronized (queueLock) {
-                if (stopped) {
-                    failInFlightQuotesLocked(symbol, callbacks,
-                            "MARKET DATA PROVIDER STOPPED.");
-                    return;
-                }
-                if (isCoolingDownLocked(nowBeforeSpacing)) {
-                    resolveQuoteFallbackOrErrorLocked(
-                            symbol,
-                            callbacks,
-                            buildCooldownMessage(nowBeforeSpacing)
-                    );
-                    return;
-                }
-            }
-
-            enforceGlobalSpacing();
-
-            if (stopped || Thread.currentThread().isInterrupted()) {
-                failInFlightQuotes(symbol, callbacks,
-                        "MARKET DATA PROVIDER STOPPED.");
-                return;
-            }
-
-            long nowAfterSpacing = System.currentTimeMillis();
-            synchronized (queueLock) {
-                if (stopped) {
-                    failInFlightQuotesLocked(symbol, callbacks,
-                            "MARKET DATA PROVIDER STOPPED.");
-                    return;
-                }
-                if (isCoolingDownLocked(nowAfterSpacing)) {
-                    resolveQuoteFallbackOrErrorLocked(
-                            symbol,
-                            callbacks,
-                            buildCooldownMessage(nowAfterSpacing)
-                    );
-                    return;
-                }
-            }
-
-            String encodedSymbol = URLEncoder.encode(symbol, "UTF-8");
-            String encodedApiKey = URLEncoder.encode(apiKey, "UTF-8");
-
-            String requestUrl = QUOTE_URL
-                    + "?symbol=" + encodedSymbol
-                    + "&apikey=" + encodedApiKey;
-
-            connection = (HttpURLConnection)
-                    new URL(requestUrl).openConnection();
-
-            connection.setRequestMethod("GET");
-            connection.setConnectTimeout(CONNECTION_TIMEOUT_MS);
-            connection.setReadTimeout(READ_TIMEOUT_MS);
-            connection.setUseCaches(false);
-            connection.setRequestProperty("Accept", "application/json");
-
-            int responseCode = connection.getResponseCode();
-
-            InputStream stream =
-                    responseCode >= 200 && responseCode < 300
-                            ? connection.getInputStream()
-                            : connection.getErrorStream();
-
-            String responseText = readResponse(stream);
-
             if (stopped) {
-                failInFlightQuotes(symbol, callbacks,
-                        "MARKET DATA PROVIDER STOPPED.");
-                return;
-            }
+                providerStopped = true;
+            } else {
+                pendingQuoteSubscribers.add(subscriber);
 
-            if (responseCode == 429) {
-                String cooldownMsg = activateSharedCooldownAndMessage();
-                synchronized (queueLock) {
-                    resolveQuoteFallbackOrErrorLocked(
-                            symbol, callbacks, cooldownMsg);
+                long now = System.currentTimeMillis();
+                QuoteCacheEntry cached =
+                        quoteCache.get(normalizedSymbol);
+
+                if (cached != null && cached.isFresh(now)) {
+                    immediateQuote = cached;
+
+                } else if (isCoolingDownLocked(now)) {
+                    if (cached != null) {
+                        immediateQuote = cached;
+                    } else {
+                        immediateError =
+                                buildCooldownMessageLocked(now);
+                    }
+
+                } else {
+                    List<QuoteSubscriber> existing =
+                            quoteInFlight.get(normalizedSymbol);
+
+                    if (existing != null) {
+                        existing.add(subscriber);
+                    } else {
+                        groupToSchedule = new ArrayList<>();
+                        groupToSchedule.add(subscriber);
+
+                        quoteInFlight.put(
+                                normalizedSymbol,
+                                groupToSchedule
+                        );
+                    }
                 }
-                return;
             }
+        }
 
-            JSONObject root;
+        if (providerStopped) {
+            safeDirectQuoteError(
+                    normalizedSymbol,
+                    callback,
+                    "MARKET DATA PROVIDER STOPPED."
+            );
+            return;
+        }
+
+        if (immediateQuote != null) {
+            completeQuoteSuccess(
+                    subscriber,
+                    immediateQuote.price,
+                    immediateQuote.percentChange,
+                    immediateQuote.quoteTimestamp
+            );
+            return;
+        }
+
+        if (immediateError != null) {
+            completeQuoteError(
+                    subscriber,
+                    immediateError
+            );
+            return;
+        }
+
+        if (groupToSchedule != null) {
+            final List<QuoteSubscriber> exactGroup =
+                    groupToSchedule;
 
             try {
-                root = new JSONObject(responseText);
-            } catch (Exception exception) {
-                synchronized (queueLock) {
-                    resolveQuoteFallbackOrErrorLocked(
-                            symbol,
-                            callbacks,
-                            "INVALID QUOTE RESPONSE."
-                    );
-                }
-                return;
-            }
-
-            String apiMessage = root.optString(
-                    "message",
-                    root.optString("code", "")
-            );
-
-            if (responseCode == 401) {
-                synchronized (queueLock) {
-                    resolveQuoteFallbackOrErrorLocked(
-                            symbol,
-                            callbacks,
-                            "TWELVE DATA API KEY IS INVALID."
-                    );
-                }
-                return;
-            }
-
-            if (responseCode == 403) {
-                synchronized (queueLock) {
-                    resolveQuoteFallbackOrErrorLocked(
-                            symbol,
-                            callbacks,
-                            "TWELVE DATA ACCESS DENIED. CHECK YOUR API PLAN."
-                    );
-                }
-                return;
-            }
-
-            if (responseCode < 200 || responseCode >= 300) {
-                synchronized (queueLock) {
-                    resolveQuoteFallbackOrErrorLocked(
-                            symbol,
-                            callbacks,
-                            "QUOTE HTTP ERROR " + responseCode
-                                    + (apiMessage.isEmpty()
-                                    ? "" : ": " + apiMessage)
-                    );
-                }
-                return;
-            }
-
-            if ("error".equalsIgnoreCase(
-                    root.optString("status", ""))
-                    || (root.has("code") && !root.has("close"))) {
-
-                synchronized (queueLock) {
-                    resolveQuoteFallbackOrErrorLocked(
-                            symbol,
-                            callbacks,
-                            "QUOTE ERROR: "
-                                    + (apiMessage.isEmpty()
-                                    ? "REQUEST FAILED" : apiMessage)
-                    );
-                }
-                return;
-            }
-
-            double price = parseDouble(
-                    root.optString("close",
-                            root.optString("price", ""))
-            );
-
-            double percentChange = parseDouble(
-                    root.optString("percent_change", "")
-            );
-
-            if (!isValidNumber(price) || price <= 0.0) {
-                synchronized (queueLock) {
-                    resolveQuoteFallbackOrErrorLocked(
-                            symbol,
-                            callbacks,
-                            "INVALID LIVE PRICE RECEIVED."
-                    );
-                }
-                return;
-            }
-
-            if (!isValidNumber(percentChange)) {
-                double previousClose = parseDouble(
-                        root.optString("previous_close", "")
+                requestExecutor.execute(() ->
+                        fetchQuote(normalizedSymbol, exactGroup)
                 );
-                if (isValidNumber(previousClose) && previousClose > 0.0) {
-                    percentChange =
-                            ((price - previousClose) / previousClose) * 100.0;
-                } else {
-                    percentChange = Double.NaN;
-                }
-            }
 
-            long quoteTimestamp = parseQuoteTimestamp(root);
-
-            if (quoteTimestamp <= 0L) {
-                quoteTimestamp = System.currentTimeMillis();
-            }
-
-            long savedAt = System.currentTimeMillis();
-
-            List<MarketQuoteProvider.QuoteCallback> targets;
-            synchronized (queueLock) {
-                quoteCache.put(
-                        symbol,
-                        new QuoteCacheEntry(
-                                price,
-                                percentChange,
-                                quoteTimestamp,
-                                savedAt
-                        )
+            } catch (RejectedExecutionException exception) {
+                finishQuoteGroupError(
+                        normalizedSymbol,
+                        exactGroup,
+                        stopped
+                                ? "MARKET DATA PROVIDER STOPPED."
+                                : "QUOTE REQUEST QUEUE IS BUSY."
                 );
-                targets = removeInFlightQuotesLocked(symbol, callbacks);
-            }
-
-            notifyQuoteReceived(
-                    symbol,
-                    price,
-                    percentChange,
-                    quoteTimestamp,
-                    targets
-            );
-
-        } catch (InterruptedException interruptedException) {
-            Thread.currentThread().interrupt();
-            failInFlightQuotes(symbol, callbacks,
-                    "MARKET DATA PROVIDER STOPPED.");
-        } catch (Exception exception) {
-            if (!stopped) {
-                synchronized (queueLock) {
-                    resolveQuoteFallbackOrErrorLocked(
-                            symbol,
-                            callbacks,
-                            "QUOTE CONNECTION FAILED. CHECK INTERNET."
-                    );
-                }
-            } else {
-                failInFlightQuotes(symbol, callbacks,
-                        "MARKET DATA PROVIDER STOPPED.");
-            }
-        } finally {
-            if (connection != null) {
-                connection.disconnect();
-            }
-
-            synchronized (queueLock) {
-                removeInFlightQuotesLocked(symbol, callbacks);
             }
         }
     }
+
+    // ---------------------------------------------------------
+    // CANDLE NETWORK REQUEST
+    // ---------------------------------------------------------
 
     private void fetchCandles(
             String cacheKey,
             String symbol,
             String interval,
-            List<MarketDataManager.MarketDataCallback> callbacks
+            List<CandleSubscriber> group
     ) {
         HttpURLConnection connection = null;
 
         try {
             if (stopped || Thread.currentThread().isInterrupted()) {
-                failInFlightCandles(cacheKey, callbacks,
-                        "MARKET DATA PROVIDER STOPPED.");
+                finishCandleGroupError(
+                        cacheKey,
+                        group,
+                        "MARKET DATA PROVIDER STOPPED."
+                );
                 return;
             }
 
-            long nowBeforeSpacing = System.currentTimeMillis();
-            synchronized (queueLock) {
-                if (stopped) {
-                    failInFlightCandlesLocked(cacheKey, callbacks,
-                            "MARKET DATA PROVIDER STOPPED.");
-                    return;
-                }
-                if (isCoolingDownLocked(nowBeforeSpacing)) {
-                    resolveCandleFallbackOrErrorLocked(
-                            cacheKey,
-                            callbacks,
-                            buildCooldownMessage(nowBeforeSpacing)
-                    );
-                    return;
-                }
+            String cooldownMessage =
+                    getActiveCooldownMessage();
+
+            if (cooldownMessage != null) {
+                finishCandleGroupFallbackOrError(
+                        cacheKey,
+                        group,
+                        cooldownMessage
+                );
+                return;
             }
 
-            enforceGlobalSpacing();
+            if (!waitForNetworkSlot()) {
+                finishCandleGroupError(
+                        cacheKey,
+                        group,
+                        "MARKET DATA PROVIDER STOPPED."
+                );
+                return;
+            }
 
             if (stopped || Thread.currentThread().isInterrupted()) {
-                failInFlightCandles(cacheKey, callbacks,
-                        "MARKET DATA PROVIDER STOPPED.");
+                finishCandleGroupError(
+                        cacheKey,
+                        group,
+                        "MARKET DATA PROVIDER STOPPED."
+                );
                 return;
             }
 
-            long nowAfterSpacing = System.currentTimeMillis();
-            synchronized (queueLock) {
-                if (stopped) {
-                    failInFlightCandlesLocked(cacheKey, callbacks,
-                            "MARKET DATA PROVIDER STOPPED.");
-                    return;
-                }
-                if (isCoolingDownLocked(nowAfterSpacing)) {
-                    resolveCandleFallbackOrErrorLocked(
-                            cacheKey,
-                            callbacks,
-                            buildCooldownMessage(nowAfterSpacing)
-                    );
-                    return;
-                }
+            cooldownMessage = getActiveCooldownMessage();
+
+            if (cooldownMessage != null) {
+                finishCandleGroupFallbackOrError(
+                        cacheKey,
+                        group,
+                        cooldownMessage
+                );
+                return;
             }
 
-            String encodedSymbol = URLEncoder.encode(symbol, "UTF-8");
-            String encodedApiKey = URLEncoder.encode(apiKey, "UTF-8");
+            String encodedSymbol =
+                    URLEncoder.encode(symbol, "UTF-8");
+
+            String encodedApiKey =
+                    URLEncoder.encode(apiKey, "UTF-8");
 
             String requestUrl = BASE_URL
                     + "?symbol=" + encodedSymbol
@@ -658,11 +543,25 @@ public class TwelveDataProvider
             connection = (HttpURLConnection)
                     new URL(requestUrl).openConnection();
 
+            activeConnection = connection;
+
+            if (stopped) {
+                finishCandleGroupError(
+                        cacheKey,
+                        group,
+                        "MARKET DATA PROVIDER STOPPED."
+                );
+                return;
+            }
+
             connection.setRequestMethod("GET");
             connection.setConnectTimeout(CONNECTION_TIMEOUT_MS);
             connection.setReadTimeout(READ_TIMEOUT_MS);
             connection.setUseCaches(false);
-            connection.setRequestProperty("Accept", "application/json");
+            connection.setRequestProperty(
+                    "Accept",
+                    "application/json"
+            );
 
             int responseCode = connection.getResponseCode();
 
@@ -674,17 +573,22 @@ public class TwelveDataProvider
             String responseText = readResponse(stream);
 
             if (stopped) {
-                failInFlightCandles(cacheKey, callbacks,
-                        "MARKET DATA PROVIDER STOPPED.");
+                finishCandleGroupError(
+                        cacheKey,
+                        group,
+                        "MARKET DATA PROVIDER STOPPED."
+                );
                 return;
             }
 
             if (responseCode == 429) {
-                String cooldownMsg = activateSharedCooldownAndMessage();
-                synchronized (queueLock) {
-                    resolveCandleFallbackOrErrorLocked(
-                            cacheKey, callbacks, cooldownMsg);
-                }
+                String message = activateSharedCooldown();
+
+                finishCandleGroupFallbackOrError(
+                        cacheKey,
+                        group,
+                        message
+                );
                 return;
             }
 
@@ -693,135 +597,400 @@ public class TwelveDataProvider
             try {
                 root = new JSONObject(responseText);
             } catch (Exception exception) {
-                synchronized (queueLock) {
-                    resolveCandleFallbackOrErrorLocked(
-                            cacheKey,
-                            callbacks,
-                            "INVALID RESPONSE FROM TWELVE DATA (HTTP "
-                                    + responseCode + ")."
-                    );
-                }
+                finishCandleGroupFallbackOrError(
+                        cacheKey,
+                        group,
+                        "INVALID RESPONSE FROM TWELVE DATA (HTTP "
+                                + responseCode + ")."
+                );
                 return;
             }
 
-            String status = root.optString("status", "");
-            String apiMessage = root.optString(
-                    "message",
-                    root.optString("code", "")
-            );
+            String status =
+                    root.optString("status", "");
+
+            String apiMessage =
+                    root.optString(
+                            "message",
+                            root.optString("code", "")
+                    );
 
             if (responseCode == 401) {
-                synchronized (queueLock) {
-                    resolveCandleFallbackOrErrorLocked(
-                            cacheKey,
-                            callbacks,
-                            "TWELVE DATA API KEY IS INVALID. CHECK YOUR API KEY."
-                    );
-                }
+                finishCandleGroupFallbackOrError(
+                        cacheKey,
+                        group,
+                        "TWELVE DATA API KEY IS INVALID. CHECK YOUR API KEY."
+                );
                 return;
             }
 
             if (responseCode == 403) {
-                synchronized (queueLock) {
-                    resolveCandleFallbackOrErrorLocked(
-                            cacheKey,
-                            callbacks,
-                            "TWELVE DATA ACCESS DENIED. CHECK YOUR API PLAN."
-                    );
-                }
+                finishCandleGroupFallbackOrError(
+                        cacheKey,
+                        group,
+                        "TWELVE DATA ACCESS DENIED. CHECK YOUR API PLAN."
+                );
                 return;
             }
 
             if (responseCode < 200 || responseCode >= 300) {
-                synchronized (queueLock) {
-                    resolveCandleFallbackOrErrorLocked(
-                            cacheKey,
-                            callbacks,
-                            "TWELVE DATA HTTP ERROR " + responseCode
-                                    + (apiMessage.isEmpty()
-                                    ? "" : ": " + apiMessage)
-                    );
-                }
+                finishCandleGroupFallbackOrError(
+                        cacheKey,
+                        group,
+                        "TWELVE DATA HTTP ERROR " + responseCode
+                                + (apiMessage.isEmpty()
+                                ? "" : ": " + apiMessage)
+                );
                 return;
             }
 
             if ("error".equalsIgnoreCase(status)
-                    || (root.has("code") && !root.has("values"))) {
-                synchronized (queueLock) {
-                    resolveCandleFallbackOrErrorLocked(
-                            cacheKey,
-                            callbacks,
-                            "TWELVE DATA ERROR: "
-                                    + (apiMessage.isEmpty()
-                                    ? "REQUEST FAILED" : apiMessage)
-                    );
-                }
+                    || (root.has("code")
+                    && !root.has("values"))) {
+
+                finishCandleGroupFallbackOrError(
+                        cacheKey,
+                        group,
+                        "TWELVE DATA ERROR: "
+                                + (apiMessage.isEmpty()
+                                ? "REQUEST FAILED" : apiMessage)
+                );
                 return;
             }
 
             List<Candle> candles = parseCandles(root);
 
             if (candles.isEmpty()) {
-                synchronized (queueLock) {
-                    resolveCandleFallbackOrErrorLocked(
-                            cacheKey,
-                            callbacks,
-                            "TWELVE DATA RETURNED NO VALID CANDLES."
-                    );
-                }
+                finishCandleGroupFallbackOrError(
+                        cacheKey,
+                        group,
+                        "TWELVE DATA RETURNED NO VALID CANDLES."
+                );
                 return;
             }
 
-            List<MarketDataManager.MarketDataCallback> targets;
-            synchronized (queueLock) {
-                if (stopped) {
-                    failInFlightCandlesLocked(cacheKey, callbacks,
-                            "MARKET DATA PROVIDER STOPPED.");
-                    return;
-                }
-                cache.put(cacheKey, new CacheEntry(
-                        candles, System.currentTimeMillis()));
-                targets = removeInFlightCandlesLocked(cacheKey, callbacks);
-            }
+            finishCandleGroupSuccess(
+                    cacheKey,
+                    group,
+                    candles
+            );
 
-            deliverCandles(candles, targets);
-
-        } catch (InterruptedException interruptedException) {
+        } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
-            failInFlightCandles(cacheKey, callbacks,
-                    "MARKET DATA PROVIDER STOPPED.");
+
+            finishCandleGroupError(
+                    cacheKey,
+                    group,
+                    "MARKET DATA PROVIDER STOPPED."
+            );
+
         } catch (Exception exception) {
-            if (!stopped) {
-                synchronized (queueLock) {
-                    resolveCandleFallbackOrErrorLocked(
-                            cacheKey,
-                            callbacks,
-                            "CONNECTION FAILED. CHECK INTERNET AND TRY AGAIN."
-                    );
-                }
-            } else {
-                failInFlightCandles(cacheKey, callbacks,
-                        "MARKET DATA PROVIDER STOPPED.");
-            }
+            finishCandleGroupFallbackOrError(
+                    cacheKey,
+                    group,
+                    stopped
+                            ? "MARKET DATA PROVIDER STOPPED."
+                            : "CONNECTION FAILED. CHECK INTERNET AND TRY AGAIN."
+            );
+
         } finally {
             if (connection != null) {
                 connection.disconnect();
             }
 
-            synchronized (queueLock) {
-                removeInFlightCandlesLocked(cacheKey, callbacks);
+            if (activeConnection == connection) {
+                activeConnection = null;
             }
         }
     }
 
-    private void enforceGlobalSpacing() throws InterruptedException {
+    // ---------------------------------------------------------
+    // QUOTE NETWORK REQUEST
+    // ---------------------------------------------------------
+
+    private void fetchQuote(
+            String symbol,
+            List<QuoteSubscriber> group
+    ) {
+        HttpURLConnection connection = null;
+
+        try {
+            if (stopped || Thread.currentThread().isInterrupted()) {
+                finishQuoteGroupError(
+                        symbol,
+                        group,
+                        "MARKET DATA PROVIDER STOPPED."
+                );
+                return;
+            }
+
+            String cooldownMessage =
+                    getActiveCooldownMessage();
+
+            if (cooldownMessage != null) {
+                finishQuoteGroupFallbackOrError(
+                        symbol,
+                        group,
+                        cooldownMessage
+                );
+                return;
+            }
+
+            if (!waitForNetworkSlot()) {
+                finishQuoteGroupError(
+                        symbol,
+                        group,
+                        "MARKET DATA PROVIDER STOPPED."
+                );
+                return;
+            }
+
+            if (stopped || Thread.currentThread().isInterrupted()) {
+                finishQuoteGroupError(
+                        symbol,
+                        group,
+                        "MARKET DATA PROVIDER STOPPED."
+                );
+                return;
+            }
+
+            cooldownMessage = getActiveCooldownMessage();
+
+            if (cooldownMessage != null) {
+                finishQuoteGroupFallbackOrError(
+                        symbol,
+                        group,
+                        cooldownMessage
+                );
+                return;
+            }
+
+            String encodedSymbol =
+                    URLEncoder.encode(symbol, "UTF-8");
+
+            String encodedApiKey =
+                    URLEncoder.encode(apiKey, "UTF-8");
+
+            String requestUrl = QUOTE_URL
+                    + "?symbol=" + encodedSymbol
+                    + "&apikey=" + encodedApiKey;
+
+            connection = (HttpURLConnection)
+                    new URL(requestUrl).openConnection();
+
+            activeConnection = connection;
+
+            if (stopped) {
+                finishQuoteGroupError(
+                        symbol,
+                        group,
+                        "MARKET DATA PROVIDER STOPPED."
+                );
+                return;
+            }
+
+            connection.setRequestMethod("GET");
+            connection.setConnectTimeout(CONNECTION_TIMEOUT_MS);
+            connection.setReadTimeout(READ_TIMEOUT_MS);
+            connection.setUseCaches(false);
+            connection.setRequestProperty(
+                    "Accept",
+                    "application/json"
+            );
+
+            int responseCode = connection.getResponseCode();
+
+            InputStream stream =
+                    responseCode >= 200 && responseCode < 300
+                            ? connection.getInputStream()
+                            : connection.getErrorStream();
+
+            String responseText = readResponse(stream);
+
+            if (stopped) {
+                finishQuoteGroupError(
+                        symbol,
+                        group,
+                        "MARKET DATA PROVIDER STOPPED."
+                );
+                return;
+            }
+
+            if (responseCode == 429) {
+                String message = activateSharedCooldown();
+
+                finishQuoteGroupFallbackOrError(
+                        symbol,
+                        group,
+                        message
+                );
+                return;
+            }
+
+            JSONObject root;
+
+            try {
+                root = new JSONObject(responseText);
+            } catch (Exception exception) {
+                finishQuoteGroupFallbackOrError(
+                        symbol,
+                        group,
+                        "INVALID QUOTE RESPONSE."
+                );
+                return;
+            }
+
+            String apiMessage =
+                    root.optString(
+                            "message",
+                            root.optString("code", "")
+                    );
+
+            if (responseCode == 401) {
+                finishQuoteGroupFallbackOrError(
+                        symbol,
+                        group,
+                        "TWELVE DATA API KEY IS INVALID."
+                );
+                return;
+            }
+
+            if (responseCode == 403) {
+                finishQuoteGroupFallbackOrError(
+                        symbol,
+                        group,
+                        "TWELVE DATA ACCESS DENIED. CHECK YOUR API PLAN."
+                );
+                return;
+            }
+
+            if (responseCode < 200 || responseCode >= 300) {
+                finishQuoteGroupFallbackOrError(
+                        symbol,
+                        group,
+                        "QUOTE HTTP ERROR " + responseCode
+                                + (apiMessage.isEmpty()
+                                ? "" : ": " + apiMessage)
+                );
+                return;
+            }
+
+            if ("error".equalsIgnoreCase(
+                    root.optString("status", ""))
+                    || (root.has("code") && !root.has("close"))) {
+
+                finishQuoteGroupFallbackOrError(
+                        symbol,
+                        group,
+                        "QUOTE ERROR: "
+                                + (apiMessage.isEmpty()
+                                ? "REQUEST FAILED" : apiMessage)
+                );
+                return;
+            }
+
+            double price = parseDouble(
+                    root.optString(
+                            "close",
+                            root.optString("price", "")
+                    )
+            );
+
+            double percentChange = parseDouble(
+                    root.optString("percent_change", "")
+            );
+
+            if (!isValidNumber(price) || price <= 0.0) {
+                finishQuoteGroupFallbackOrError(
+                        symbol,
+                        group,
+                        "INVALID LIVE PRICE RECEIVED."
+                );
+                return;
+            }
+
+            if (!isValidNumber(percentChange)) {
+                double previousClose = parseDouble(
+                        root.optString("previous_close", "")
+                );
+
+                if (isValidNumber(previousClose)
+                        && previousClose > 0.0) {
+
+                    percentChange =
+                            ((price - previousClose)
+                                    / previousClose) * 100.0;
+                } else {
+                    percentChange = Double.NaN;
+                }
+            }
+
+            long quoteTimestamp =
+                    parseQuoteTimestamp(root);
+
+            if (quoteTimestamp <= 0L) {
+                quoteTimestamp = System.currentTimeMillis();
+            }
+
+            finishQuoteGroupSuccess(
+                    symbol,
+                    group,
+                    price,
+                    percentChange,
+                    quoteTimestamp
+            );
+
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+
+            finishQuoteGroupError(
+                    symbol,
+                    group,
+                    "MARKET DATA PROVIDER STOPPED."
+            );
+
+        } catch (Exception exception) {
+            finishQuoteGroupFallbackOrError(
+                    symbol,
+                    group,
+                    stopped
+                            ? "MARKET DATA PROVIDER STOPPED."
+                            : "QUOTE CONNECTION FAILED. CHECK INTERNET."
+            );
+
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
+
+            if (activeConnection == connection) {
+                activeConnection = null;
+            }
+        }
+    }
+
+    // ---------------------------------------------------------
+    // NETWORK SPACING AND RATE LIMIT COOLDOWN
+    // ---------------------------------------------------------
+
+    private boolean waitForNetworkSlot()
+            throws InterruptedException {
+
         long sleepMs = 0L;
+
         synchronized (queueLock) {
+            if (stopped) {
+                return false;
+            }
+
             long now = System.currentTimeMillis();
+
             if (lastNetworkRequestAtMs > 0L) {
                 long elapsed = now - lastNetworkRequestAtMs;
+
                 if (elapsed < MIN_REQUEST_INTERVAL_MS) {
-                    sleepMs = MIN_REQUEST_INTERVAL_MS - elapsed;
+                    sleepMs =
+                            MIN_REQUEST_INTERVAL_MS - elapsed;
                 }
             }
         }
@@ -831,361 +1000,513 @@ public class TwelveDataProvider
         }
 
         synchronized (queueLock) {
-            lastNetworkRequestAtMs = System.currentTimeMillis();
+            if (stopped) {
+                return false;
+            }
+
+            lastNetworkRequestAtMs =
+                    System.currentTimeMillis();
+
+            return true;
         }
     }
 
-    private String activateSharedCooldownAndMessage() {
-        long remainingMs;
+    private String activateSharedCooldown() {
         synchronized (queueLock) {
             long now = System.currentTimeMillis();
-            long targetEnd = now + COOLDOWN_DURATION_MS;
+
+            long targetEnd =
+                    now + COOLDOWN_DURATION_MS;
+
             if (targetEnd > cooldownUntilMs) {
                 cooldownUntilMs = targetEnd;
             }
-            remainingMs = Math.max(0L, cooldownUntilMs - now);
+
+            long remainingMs =
+                    Math.max(0L, cooldownUntilMs - now);
+
+            return "TWELVE DATA RATE LIMIT REACHED (HTTP 429). "
+                    + "COOLDOWN ACTIVE FOR "
+                    + formatDuration(remainingMs)
+                    + " REMAINING.";
         }
-        return "TWELVE DATA RATE LIMIT REACHED (HTTP 429). COOLDOWN ACTIVE FOR "
-                + formatDuration(remainingMs) + " REMAINING.";
+    }
+
+    private String getActiveCooldownMessage() {
+        synchronized (queueLock) {
+            long now = System.currentTimeMillis();
+
+            if (!isCoolingDownLocked(now)) {
+                return null;
+            }
+
+            return buildCooldownMessageLocked(now);
+        }
     }
 
     private boolean isCoolingDownLocked(long nowMs) {
-        return cooldownUntilMs > 0L && nowMs < cooldownUntilMs;
+        return cooldownUntilMs > 0L
+                && nowMs < cooldownUntilMs;
     }
 
-    private String buildCooldownMessage(long nowMs) {
-        long remainingMs = Math.max(0L, cooldownUntilMs - nowMs);
+    private String buildCooldownMessageLocked(long nowMs) {
+        long remainingMs =
+                Math.max(0L, cooldownUntilMs - nowMs);
+
         return "TWELVE DATA RATE LIMIT COOLDOWN ACTIVE ("
-                + formatDuration(remainingMs) + " REMAINING).";
+                + formatDuration(remainingMs)
+                + " REMAINING).";
     }
 
     private static String formatDuration(long durationMs) {
-        long totalSeconds = Math.max(1L, (durationMs + 999L) / 1000L);
+        long totalSeconds =
+                Math.max(1L, (durationMs + 999L) / 1000L);
+
         long minutes = totalSeconds / 60L;
         long seconds = totalSeconds % 60L;
+
         if (minutes > 0L) {
             return minutes + "M " + seconds + "S";
         }
+
         return seconds + "S";
     }
 
-    private void resolveQuoteFallbackOrErrorLocked(
-            String symbol,
-            List<MarketQuoteProvider.QuoteCallback> callbacks,
-            String errorMessage
-    ) {
-        List<MarketQuoteProvider.QuoteCallback> targets =
-                removeInFlightQuotesLocked(symbol, callbacks);
-        QuoteCacheEntry cached = quoteCache.get(symbol);
+    // ---------------------------------------------------------
+    // GROUP COMPLETION
+    // ---------------------------------------------------------
 
-        if (cached != null) {
-            for (MarketQuoteProvider.QuoteCallback callback : targets) {
-                safeQuoteReceived(
-                        symbol,
-                        cached.price,
-                        cached.percentChange,
-                        cached.quoteTimestamp,
-                        callback
-                );
+    private void finishCandleGroupSuccess(
+            String cacheKey,
+            List<CandleSubscriber> group,
+            List<Candle> candles
+    ) {
+        if (candles == null || candles.isEmpty()) {
+            finishCandleGroupError(
+                    cacheKey,
+                    group,
+                    "TWELVE DATA RETURNED NO VALID CANDLES."
+            );
+            return;
+        }
+
+        List<CandleSubscriber> targets;
+
+        synchronized (queueLock) {
+            if (stopped) {
+                return;
             }
-        } else {
-            notifyQuoteError(symbol, targets, errorMessage);
-        }
-    }
 
-    private void resolveCandleFallbackOrErrorLocked(
-            String cacheKey,
-            List<MarketDataManager.MarketDataCallback> callbacks,
-            String errorMessage
-    ) {
-        List<MarketDataManager.MarketDataCallback> targets =
-                removeInFlightCandlesLocked(cacheKey, callbacks);
-        CacheEntry cached = cache.get(cacheKey);
+            cache.put(
+                    cacheKey,
+                    new CacheEntry(
+                            candles,
+                            System.currentTimeMillis()
+                    )
+            );
 
-        if (cached != null && !cached.candles.isEmpty()) {
-            deliverCandles(cached.candles, targets);
-        } else {
-            notifyError(targets, errorMessage);
-        }
-    }
-
-    private void failInFlightQuotes(
-            String symbol,
-            List<MarketQuoteProvider.QuoteCallback> callbacks,
-            String message
-    ) {
-        List<MarketQuoteProvider.QuoteCallback> targets;
-        synchronized (queueLock) {
-            targets = removeInFlightQuotesLocked(symbol, callbacks);
-        }
-        notifyQuoteError(symbol, targets, message);
-    }
-
-    private void failInFlightQuotesLocked(
-            String symbol,
-            List<MarketQuoteProvider.QuoteCallback> callbacks,
-            String message
-    ) {
-        List<MarketQuoteProvider.QuoteCallback> targets =
-                removeInFlightQuotesLocked(symbol, callbacks);
-        notifyQuoteError(symbol, targets, message);
-    }
-
-    private void failInFlightCandles(
-            String cacheKey,
-            List<MarketDataManager.MarketDataCallback> callbacks,
-            String message
-    ) {
-        List<MarketDataManager.MarketDataCallback> targets;
-        synchronized (queueLock) {
-            targets = removeInFlightCandlesLocked(cacheKey, callbacks);
-        }
-        notifyError(targets, message);
-    }
-
-    private void failInFlightCandlesLocked(
-            String cacheKey,
-            List<MarketDataManager.MarketDataCallback> callbacks,
-            String message
-    ) {
-        List<MarketDataManager.MarketDataCallback> targets =
-                removeInFlightCandlesLocked(cacheKey, callbacks);
-        notifyError(targets, message);
-    }
-
-    private List<MarketQuoteProvider.QuoteCallback> removeInFlightQuotesLocked(
-            String symbol,
-            List<MarketQuoteProvider.QuoteCallback> expectedList
-    ) {
-        List<MarketQuoteProvider.QuoteCallback> active =
-                quoteInFlight.get(symbol);
-        if (active == null) {
-            return expectedList != null
-                    ? new ArrayList<>(expectedList)
-                    : Collections.emptyList();
-        }
-        if (expectedList == null || active == expectedList) {
-            quoteInFlight.remove(symbol);
-            return new ArrayList<>(active);
-        }
-        active.removeAll(expectedList);
-        if (active.isEmpty()) {
-            quoteInFlight.remove(symbol);
-        }
-        return new ArrayList<>(expectedList);
-    }
-
-    private List<MarketDataManager.MarketDataCallback> removeInFlightCandlesLocked(
-            String cacheKey,
-            List<MarketDataManager.MarketDataCallback> expectedList
-    ) {
-        List<MarketDataManager.MarketDataCallback> active =
-                inFlight.get(cacheKey);
-        if (active == null) {
-            return expectedList != null
-                    ? new ArrayList<>(expectedList)
-                    : Collections.emptyList();
-        }
-        if (expectedList == null || active == expectedList) {
-            inFlight.remove(cacheKey);
-            return new ArrayList<>(active);
-        }
-        active.removeAll(expectedList);
-        if (active.isEmpty()) {
-            inFlight.remove(cacheKey);
-        }
-        return new ArrayList<>(expectedList);
-    }
-
-    private long parseQuoteTimestamp(JSONObject root) {
-        long timestamp = root.optLong("timestamp", 0L);
-
-        if (timestamp > 0L) {
-            // Twelve Data quote timestamps are Unix seconds.
-            return timestamp < 100_000_000_000L
-                    ? timestamp * 1000L : timestamp;
-        }
-
-        String datetime = root.optString("datetime", "");
-        if (!datetime.isEmpty()) {
-            long parsed = parseTimestamp(datetime);
-            if (parsed > 0L) return parsed;
-        }
-
-        return 0L;
-    }
-
-    private void notifyQuoteReceived(
-            String symbol,
-            double price,
-            double percentChange,
-            long timestamp,
-            List<MarketQuoteProvider.QuoteCallback> callbacks
-    ) {
-        if (stopped || callbacks == null) return;
-
-        for (MarketQuoteProvider.QuoteCallback callback : callbacks) {
-            safeQuoteReceived(
-                    symbol,
-                    price,
-                    percentChange,
-                    timestamp,
-                    callback
+            targets = detachCandleGroupLocked(
+                    cacheKey,
+                    group
             );
         }
+
+        for (CandleSubscriber subscriber : targets) {
+            completeCandleSuccess(subscriber, candles);
+        }
     }
 
-    private void safeQuoteReceived(
+    private void finishCandleGroupError(
+            String cacheKey,
+            List<CandleSubscriber> group,
+            String message
+    ) {
+        List<CandleSubscriber> targets;
+
+        synchronized (queueLock) {
+            targets = detachCandleGroupLocked(
+                    cacheKey,
+                    group
+            );
+        }
+
+        for (CandleSubscriber subscriber : targets) {
+            completeCandleError(subscriber, message);
+        }
+    }
+
+    private void finishCandleGroupFallbackOrError(
+            String cacheKey,
+            List<CandleSubscriber> group,
+            String message
+    ) {
+        List<CandleSubscriber> targets;
+        List<Candle> fallbackCandles = null;
+
+        synchronized (queueLock) {
+            targets = detachCandleGroupLocked(
+                    cacheKey,
+                    group
+            );
+
+            CacheEntry cached = cache.get(cacheKey);
+
+            if (cached != null && !cached.candles.isEmpty()) {
+                fallbackCandles =
+                        new ArrayList<>(cached.candles);
+            }
+        }
+
+        for (CandleSubscriber subscriber : targets) {
+            if (fallbackCandles != null) {
+                completeCandleSuccess(
+                        subscriber,
+                        fallbackCandles
+                );
+            } else {
+                completeCandleError(
+                        subscriber,
+                        message
+                );
+            }
+        }
+    }
+
+    private void finishQuoteGroupSuccess(
             String symbol,
+            List<QuoteSubscriber> group,
             double price,
             double percentChange,
-            long timestamp,
-            MarketQuoteProvider.QuoteCallback callback
+            long timestamp
     ) {
-        if (stopped || callback == null) return;
+        List<QuoteSubscriber> targets;
 
-        try {
-            callback.onQuoteReceived(
+        synchronized (queueLock) {
+            if (stopped) {
+                return;
+            }
+
+            quoteCache.put(
                     symbol,
+                    new QuoteCacheEntry(
+                            price,
+                            percentChange,
+                            timestamp,
+                            System.currentTimeMillis()
+                    )
+            );
+
+            targets = detachQuoteGroupLocked(
+                    symbol,
+                    group
+            );
+        }
+
+        for (QuoteSubscriber subscriber : targets) {
+            completeQuoteSuccess(
+                    subscriber,
                     price,
                     percentChange,
                     timestamp
             );
-        } catch (RuntimeException ignored) {
-            // A callback failure must not interrupt other quote listeners.
         }
     }
 
-    private void notifyQuoteError(
+    private void finishQuoteGroupError(
             String symbol,
-            List<MarketQuoteProvider.QuoteCallback> callbacks,
+            List<QuoteSubscriber> group,
             String message
     ) {
-        if (stopped || callbacks == null) return;
+        List<QuoteSubscriber> targets;
 
-        for (MarketQuoteProvider.QuoteCallback callback : callbacks) {
-            safeQuoteError(symbol, callback, message);
+        synchronized (queueLock) {
+            targets = detachQuoteGroupLocked(
+                    symbol,
+                    group
+            );
+        }
+
+        for (QuoteSubscriber subscriber : targets) {
+            completeQuoteError(subscriber, message);
         }
     }
 
-    private void safeQuoteError(
+    private void finishQuoteGroupFallbackOrError(
             String symbol,
-            MarketQuoteProvider.QuoteCallback callback,
+            List<QuoteSubscriber> group,
             String message
     ) {
-        if (stopped || callback == null) return;
+        List<QuoteSubscriber> targets;
+        QuoteCacheEntry fallbackQuote;
 
-        try {
-            callback.onQuoteError(symbol, message);
-        } catch (RuntimeException ignored) {
-            // Keep other callbacks independent.
+        synchronized (queueLock) {
+            targets = detachQuoteGroupLocked(
+                    symbol,
+                    group
+            );
+
+            fallbackQuote = quoteCache.get(symbol);
+        }
+
+        for (QuoteSubscriber subscriber : targets) {
+            if (fallbackQuote != null) {
+                completeQuoteSuccess(
+                        subscriber,
+                        fallbackQuote.price,
+                        fallbackQuote.percentChange,
+                        fallbackQuote.quoteTimestamp
+                );
+            } else {
+                completeQuoteError(subscriber, message);
+            }
         }
     }
 
-    private void notifyShutdownQuoteError(
+    /*
+     * These methods only detach the exact group captured by its
+     * network task. An older task cannot remove a newer request group
+     * that happens to use the same symbol/timeframe key.
+     *
+     * Must be called while holding queueLock.
+     */
+
+    private List<CandleSubscriber> detachCandleGroupLocked(
+            String cacheKey,
+            List<CandleSubscriber> expectedGroup
+    ) {
+        List<CandleSubscriber> active =
+                inFlight.get(cacheKey);
+
+        if (active == expectedGroup) {
+            inFlight.remove(cacheKey);
+        }
+
+        return new ArrayList<>(expectedGroup);
+    }
+
+    private List<QuoteSubscriber> detachQuoteGroupLocked(
             String symbol,
-            MarketQuoteProvider.QuoteCallback callback,
-            String message
+            List<QuoteSubscriber> expectedGroup
     ) {
-        if (callback == null) return;
+        List<QuoteSubscriber> active =
+                quoteInFlight.get(symbol);
 
-        try {
-            callback.onQuoteError(symbol, message);
-        } catch (RuntimeException ignored) {
-            // Keep other shutdown listeners independent.
+        if (active == expectedGroup) {
+            quoteInFlight.remove(symbol);
         }
+
+        return new ArrayList<>(expectedGroup);
     }
 
-    private List<MarketDataManager.MarketDataCallback>
-    singletonCallback(
-            MarketDataManager.MarketDataCallback callback
+    // ---------------------------------------------------------
+    // EXACTLY-ONCE CALLBACK DELIVERY
+    // ---------------------------------------------------------
+
+    private void completeCandleSuccess(
+            CandleSubscriber subscriber,
+            List<Candle> candles
     ) {
-        List<MarketDataManager.MarketDataCallback> result =
-                new ArrayList<>(1);
-        result.add(callback);
-        return result;
-    }
-
-    private void notifyError(
-            List<MarketDataManager.MarketDataCallback> callbacks,
-            String message
-    ) {
-        if (stopped || callbacks == null) return;
-
-        for (MarketDataManager.MarketDataCallback callback : callbacks) {
-            safeError(callback, message);
-        }
-    }
-
-    private void safeError(
-            MarketDataManager.MarketDataCallback callback,
-            String message
-    ) {
-        if (callback == null || stopped) return;
-
-        try {
-            callback.onError(message);
-        } catch (RuntimeException ignored) {
-            // One callback must not interrupt other listeners.
-        }
-    }
-
-    private void notifyShutdownCandleError(
-            MarketDataManager.MarketDataCallback callback,
-            String message
-    ) {
-        if (callback == null) return;
-
-        try {
-            callback.onError(message);
-        } catch (RuntimeException ignored) {
-            // One callback must not interrupt other shutdown listeners.
-        }
-    }
-
-    private void deliverCandles(
-            List<Candle> candles,
-            List<MarketDataManager.MarketDataCallback> callbacks
-    ) {
-        if (candles == null || candles.isEmpty()
-                || callbacks == null || stopped) {
+        if (subscriber == null || candles == null || candles.isEmpty()) {
             return;
         }
 
         List<Candle> safeCopy = new ArrayList<>(candles);
-        Candle latest = safeCopy.get(safeCopy.size() - 1);
+
+        Candle latest =
+                safeCopy.get(safeCopy.size() - 1);
 
         if (!isValidCandle(latest)) {
-            notifyError(callbacks, "INVALID CANDLE DATA.");
+            completeCandleError(
+                    subscriber,
+                    "INVALID CANDLE DATA."
+            );
             return;
         }
 
-        for (MarketDataManager.MarketDataCallback callback : callbacks) {
-            if (stopped) return;
-            if (callback == null) continue;
+        synchronized (deliveryLock) {
+            synchronized (queueLock) {
+                if (subscriber.completed) {
+                    return;
+                }
 
-            try {
-                callback.onCandlesReceived(new ArrayList<>(safeCopy));
-            } catch (RuntimeException ignored) {
-                // Continue delivering to other listeners.
+                subscriber.completed = true;
+                pendingCandleSubscribers.remove(subscriber);
+
+                if (stopped) {
+                    return;
+                }
             }
 
             try {
-                callback.onPriceReceived(latest.getClose());
+                subscriber.callback.onCandlesReceived(
+                        new ArrayList<>(safeCopy)
+                );
             } catch (RuntimeException ignored) {
-                // Price notification is independent of candle delivery.
+                // Keep the price callback independent.
+            }
+
+            try {
+                subscriber.callback.onPriceReceived(
+                        latest.getClose()
+                );
+            } catch (RuntimeException ignored) {
+                // One callback failure must not affect other requests.
             }
         }
     }
 
-    private String readResponse(InputStream stream) throws Exception {
-        if (stream == null) return "";
+    private void completeCandleError(
+            CandleSubscriber subscriber,
+            String message
+    ) {
+        if (subscriber == null) {
+            return;
+        }
+
+        synchronized (deliveryLock) {
+            synchronized (queueLock) {
+                if (subscriber.completed) {
+                    return;
+                }
+
+                subscriber.completed = true;
+                pendingCandleSubscribers.remove(subscriber);
+
+                if (stopped) {
+                    return;
+                }
+            }
+
+            try {
+                subscriber.callback.onError(message);
+            } catch (RuntimeException ignored) {
+                // Keep other request callbacks independent.
+            }
+        }
+    }
+
+    private void completeQuoteSuccess(
+            QuoteSubscriber subscriber,
+            double price,
+            double percentChange,
+            long timestamp
+    ) {
+        if (subscriber == null) {
+            return;
+        }
+
+        synchronized (deliveryLock) {
+            synchronized (queueLock) {
+                if (subscriber.completed) {
+                    return;
+                }
+
+                subscriber.completed = true;
+                pendingQuoteSubscribers.remove(subscriber);
+
+                if (stopped) {
+                    return;
+                }
+            }
+
+            try {
+                subscriber.callback.onQuoteReceived(
+                        subscriber.symbol,
+                        price,
+                        percentChange,
+                        timestamp
+                );
+            } catch (RuntimeException ignored) {
+                // Keep other quote listeners independent.
+            }
+        }
+    }
+
+    private void completeQuoteError(
+            QuoteSubscriber subscriber,
+            String message
+    ) {
+        if (subscriber == null) {
+            return;
+        }
+
+        synchronized (deliveryLock) {
+            synchronized (queueLock) {
+                if (subscriber.completed) {
+                    return;
+                }
+
+                subscriber.completed = true;
+                pendingQuoteSubscribers.remove(subscriber);
+
+                if (stopped) {
+                    return;
+                }
+            }
+
+            try {
+                subscriber.callback.onQuoteError(
+                        subscriber.symbol,
+                        message
+                );
+            } catch (RuntimeException ignored) {
+                // Keep other quote listeners independent.
+            }
+        }
+    }
+
+    private void safeDirectCandleError(
+            MarketDataManager.MarketDataCallback callback,
+            String message
+    ) {
+        if (callback == null) {
+            return;
+        }
+
+        try {
+            callback.onError(message);
+        } catch (RuntimeException ignored) {
+            // Ignore callback failures.
+        }
+    }
+
+    private void safeDirectQuoteError(
+            String symbol,
+            MarketQuoteProvider.QuoteCallback callback,
+            String message
+    ) {
+        if (callback == null) {
+            return;
+        }
+
+        try {
+            callback.onQuoteError(symbol, message);
+        } catch (RuntimeException ignored) {
+            // Ignore callback failures.
+        }
+    }
+
+    // ---------------------------------------------------------
+    // HTTP RESPONSE READING
+    // ---------------------------------------------------------
+
+    private String readResponse(InputStream stream)
+            throws Exception {
+
+        if (stream == null) {
+            return "";
+        }
 
         StringBuilder response = new StringBuilder();
 
         try (BufferedReader reader = new BufferedReader(
-                new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                new InputStreamReader(
+                        stream,
+                        StandardCharsets.UTF_8
+                ))) {
+
             String line;
+
             while ((line = reader.readLine()) != null) {
                 response.append(line);
             }
@@ -1194,78 +1515,168 @@ public class TwelveDataProvider
         return response.toString();
     }
 
+    // ---------------------------------------------------------
+    // CANDLE PARSING
+    // ---------------------------------------------------------
+
     private List<Candle> parseCandles(JSONObject root) {
         JSONArray values = root.optJSONArray("values");
-        if (values == null) return new ArrayList<>();
 
-        Map<Long, Candle> byTimestamp = new LinkedHashMap<>();
+        if (values == null) {
+            return new ArrayList<>();
+        }
+
+        Map<Long, Candle> byTimestamp =
+                new HashMap<>();
 
         for (int i = 0; i < values.length(); i++) {
             JSONObject item = values.optJSONObject(i);
-            if (item == null) continue;
 
-            double open = parseDouble(item.optString("open"));
-            double high = parseDouble(item.optString("high"));
-            double low = parseDouble(item.optString("low"));
-            double close = parseDouble(item.optString("close"));
+            if (item == null) {
+                continue;
+            }
 
-            if (!isValidNumber(open) || !isValidNumber(high)
-                    || !isValidNumber(low) || !isValidNumber(close)
-                    || open <= 0.0 || high <= 0.0 || low <= 0.0 || close <= 0.0
+            double open =
+                    parseDouble(item.optString("open", ""));
+
+            double high =
+                    parseDouble(item.optString("high", ""));
+
+            double low =
+                    parseDouble(item.optString("low", ""));
+
+            double close =
+                    parseDouble(item.optString("close", ""));
+
+            if (!isValidNumber(open)
+                    || !isValidNumber(high)
+                    || !isValidNumber(low)
+                    || !isValidNumber(close)
+                    || open <= 0.0
+                    || high <= 0.0
+                    || low <= 0.0
+                    || close <= 0.0
                     || high < Math.max(open, close)
                     || low > Math.min(open, close)
                     || high < low) {
+
                 continue;
             }
 
             long timestamp = parseTimestamp(
-                    item.optString("datetime"));
+                    item.optString("datetime", "")
+            );
 
-            if (timestamp <= 0L) continue;
+            if (timestamp <= 0L) {
+                continue;
+            }
 
             double volume = parseDouble(
-                    item.optString("volume", "0"));
+                    item.optString("volume", "0")
+            );
 
             if (!isValidNumber(volume) || volume < 0.0) {
                 volume = 0.0;
             }
 
-            byTimestamp.put(timestamp, new Candle(
-                    timestamp, open, high, low, close, volume));
+            byTimestamp.put(
+                    timestamp,
+                    new Candle(
+                            timestamp,
+                            open,
+                            high,
+                            low,
+                            close,
+                            volume
+                    )
+            );
         }
 
         List<Candle> candles =
                 new ArrayList<>(byTimestamp.values());
 
-        Collections.sort(candles,
-                Comparator.comparingLong(Candle::getTimestamp));
+        Collections.sort(
+                candles,
+                Comparator.comparingLong(Candle::getTimestamp)
+        );
 
         return candles;
     }
 
-    private double parseDouble(String value) {
-        try {
-            if (value == null || value.trim().isEmpty()) {
-                return Double.NaN;
+    // ---------------------------------------------------------
+    // QUOTE TIMESTAMP PARSING
+    // ---------------------------------------------------------
+
+    private long parseQuoteTimestamp(JSONObject root) {
+        long timestamp =
+                root.optLong("timestamp", 0L);
+
+        if (timestamp > 0L) {
+            // Twelve Data quote timestamps are Unix seconds.
+            return timestamp < 100_000_000_000L
+                    ? timestamp * 1000L
+                    : timestamp;
+        }
+
+        String datetime =
+                root.optString("datetime", "");
+
+        if (!datetime.isEmpty()) {
+            long parsed = parseTimestamp(datetime);
+
+            if (parsed > 0L) {
+                return parsed;
             }
+        }
 
+        return 0L;
+    }
+
+    // ---------------------------------------------------------
+    // NUMBER AND DATE PARSING
+    // ---------------------------------------------------------
+
+    private double parseDouble(String value) {
+        if (value == null || value.trim().isEmpty()) {
+            return Double.NaN;
+        }
+
+        try {
             return Double.parseDouble(value.trim());
-
-        } catch (Exception exception) {
+        } catch (NumberFormatException exception) {
             return Double.NaN;
         }
     }
 
+    /*
+     * A new formatter is created for each parse. This avoids shared
+     * SimpleDateFormat state and avoids ThreadLocal.withInitial(),
+     * which is not available on every supported Android API level.
+     */
     private long parseTimestamp(String datetime) {
         if (datetime == null || datetime.trim().isEmpty()) {
             return 0L;
         }
 
         String value = datetime.trim();
-        SimpleDateFormat[] formats = DATE_FORMATS.get();
 
-        for (SimpleDateFormat format : formats) {
-            ParsePosition position = new ParsePosition(0);
+        String[] patterns = {
+                "yyyy-MM-dd HH:mm:ss",
+                "yyyy-MM-dd"
+        };
+
+        for (String pattern : patterns) {
+            SimpleDateFormat format =
+                    new SimpleDateFormat(pattern, Locale.US);
+
+            format.setLenient(false);
+            format.setTimeZone(
+                    TimeZone.getTimeZone("UTC")
+            );
+
+            ParsePosition position =
+                    new ParsePosition(0);
+
             Date parsed = format.parse(value, position);
 
             if (parsed != null
@@ -1275,6 +1686,11 @@ public class TwelveDataProvider
         }
 
         return 0L;
+    }
+
+    private boolean isValidNumber(double value) {
+        return !Double.isNaN(value)
+                && !Double.isInfinite(value);
     }
 
     private boolean isValidCandle(Candle candle) {
@@ -1289,19 +1705,26 @@ public class TwelveDataProvider
                 && candle.getLow() > 0.0
                 && candle.getClose() > 0.0
                 && candle.getHigh()
-                    >= Math.max(candle.getOpen(), candle.getClose())
+                    >= Math.max(
+                            candle.getOpen(),
+                            candle.getClose()
+                    )
                 && candle.getLow()
-                    <= Math.min(candle.getOpen(), candle.getClose())
+                    <= Math.min(
+                            candle.getOpen(),
+                            candle.getClose()
+                    )
                 && candle.getHigh() >= candle.getLow();
     }
 
-    private boolean isValidNumber(double value) {
-        return !Double.isNaN(value)
-                && !Double.isInfinite(value);
-    }
+    // ---------------------------------------------------------
+    // SYMBOL AND TIMEFRAME NORMALIZATION
+    // ---------------------------------------------------------
 
     private String normalizeSymbol(String symbol) {
-        if (symbol == null) return null;
+        if (symbol == null) {
+            return null;
+        }
 
         String normalized = symbol.trim()
                 .toUpperCase(Locale.US)
@@ -1325,88 +1748,127 @@ public class TwelveDataProvider
     }
 
     private String convertTimeframe(String timeframe) {
-        if (timeframe == null) return null;
+        if (timeframe == null) {
+            return null;
+        }
 
         switch (timeframe.trim().toUpperCase(Locale.US)) {
             case "5M":
                 return "5min";
+
             case "15M":
                 return "15min";
+
             case "30M":
                 return "30min";
+
             case "1H":
                 return "1h";
+
             case "4H":
                 return "4h";
+
             case "1D":
                 return "1day";
+
             default:
                 return null;
         }
     }
 
+    // ---------------------------------------------------------
+    // SHUTDOWN
+    // ---------------------------------------------------------
+
     @Override
     public void stop() {
-        List<MarketDataManager.MarketDataCallback> pendingCandles =
-                new ArrayList<>();
-        Map<String, List<MarketQuoteProvider.QuoteCallback>> pendingQuotes =
-                new LinkedHashMap<>();
+        List<CandleSubscriber> candleShutdownCallbacks;
+        List<QuoteSubscriber> quoteShutdownCallbacks;
 
-        synchronized (queueLock) {
-            stopped = true;
-            cooldownUntilMs = 0L;
+        /*
+         * deliveryLock ensures that:
+         *
+         * - A callback already in progress finishes before stop()
+         *   marks the provider stopped.
+         * - A callback not yet delivered is completed with a
+         *   shutdown error.
+         * - No normal success/error callback can run after stop()
+         *   has completed.
+         */
+        synchronized (deliveryLock) {
+            synchronized (queueLock) {
+                if (stopped) {
+                    return;
+                }
 
-            for (List<MarketDataManager.MarketDataCallback> list
-                    : inFlight.values()) {
-                if (list != null) {
-                    for (MarketDataManager.MarketDataCallback cb : list) {
-                        if (cb != null && !pendingCandles.contains(cb)) {
-                            pendingCandles.add(cb);
-                        }
-                    }
+                stopped = true;
+                cooldownUntilMs = 0L;
+
+                candleShutdownCallbacks =
+                        new ArrayList<>(
+                                pendingCandleSubscribers
+                        );
+
+                quoteShutdownCallbacks =
+                        new ArrayList<>(
+                                pendingQuoteSubscribers
+                        );
+
+                for (CandleSubscriber subscriber
+                        : candleShutdownCallbacks) {
+
+                    subscriber.completed = true;
+                }
+
+                for (QuoteSubscriber subscriber
+                        : quoteShutdownCallbacks) {
+
+                    subscriber.completed = true;
+                }
+
+                pendingCandleSubscribers.clear();
+                pendingQuoteSubscribers.clear();
+
+                inFlight.clear();
+                quoteInFlight.clear();
+
+                cache.clear();
+                quoteCache.clear();
+            }
+
+            HttpURLConnection connection =
+                    activeConnection;
+
+            if (connection != null) {
+                connection.disconnect();
+            }
+
+            requestExecutor.shutdownNow();
+
+            final String message =
+                    "MARKET DATA PROVIDER STOPPED.";
+
+            for (CandleSubscriber subscriber
+                    : candleShutdownCallbacks) {
+
+                try {
+                    subscriber.callback.onError(message);
+                } catch (RuntimeException ignored) {
+                    // Continue notifying other shutdown listeners.
                 }
             }
-            inFlight.clear();
 
-            for (Map.Entry<String, List<MarketQuoteProvider.QuoteCallback>> entry
-                    : quoteInFlight.entrySet()) {
-                String symbol = entry.getKey();
-                List<MarketQuoteProvider.QuoteCallback> list = entry.getValue();
-                if (list != null && !list.isEmpty()) {
-                    List<MarketQuoteProvider.QuoteCallback> uniqueList =
-                            pendingQuotes.computeIfAbsent(
-                                    symbol, k -> new ArrayList<>());
-                    for (MarketQuoteProvider.QuoteCallback cb : list) {
-                        if (cb != null && !uniqueList.contains(cb)) {
-                            uniqueList.add(cb);
-                        }
-                    }
+            for (QuoteSubscriber subscriber
+                    : quoteShutdownCallbacks) {
+
+                try {
+                    subscriber.callback.onQuoteError(
+                            subscriber.symbol,
+                            message
+                    );
+                } catch (RuntimeException ignored) {
+                    // Continue notifying other shutdown listeners.
                 }
-            }
-            quoteInFlight.clear();
-        }
-
-        requestExecutor.shutdownNow();
-        try {
-            requestExecutor.awaitTermination(2, TimeUnit.SECONDS);
-        } catch (InterruptedException ignored) {
-            Thread.currentThread().interrupt();
-        }
-
-        cache.clear();
-        quoteCache.clear();
-
-        final String stopMessage = "MARKET DATA PROVIDER STOPPED.";
-
-        for (MarketDataManager.MarketDataCallback callback : pendingCandles) {
-            notifyShutdownCandleError(callback, stopMessage);
-        }
-
-        for (Map.Entry<String, List<MarketQuoteProvider.QuoteCallback>> entry
-                : pendingQuotes.entrySet()) {
-            String symbol = entry.getKey();
-            for (MarketQuoteProvider.QuoteCallback callback : entry.getValue()) {
-                notifyShutdownQuoteError(symbol, callback, stopMessage);
             }
         }
     }
