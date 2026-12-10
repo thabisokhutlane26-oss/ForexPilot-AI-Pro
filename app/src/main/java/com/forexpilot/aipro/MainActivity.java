@@ -2497,6 +2497,14 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void finishMtfWithWait(String reason) {
+        cancelMtfWatchdog();
+        mtfGeneration++;
+        mtfScanning = false;
+        pendingPrimarySignal = null;
+
+        resetTradeStyleDisplay();
+
         if (signalText != null) {
             signalText.setText("WAIT");
             signalText.setTextColor(YELLOW);
