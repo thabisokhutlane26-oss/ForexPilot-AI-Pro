@@ -1082,6 +1082,20 @@ public class TwelveDataProvider
         }
     }
 
+    private void notifyShutdownQuoteError(
+            String symbol,
+            MarketQuoteProvider.QuoteCallback callback,
+            String message
+    ) {
+        if (callback == null) return;
+
+        try {
+            callback.onQuoteError(symbol, message);
+        } catch (RuntimeException ignored) {
+            // Keep other shutdown listeners independent.
+        }
+    }
+
     private List<MarketDataManager.MarketDataCallback>
     singletonCallback(
             MarketDataManager.MarketDataCallback callback
@@ -1113,6 +1127,19 @@ public class TwelveDataProvider
             callback.onError(message);
         } catch (RuntimeException ignored) {
             // One callback must not interrupt other listeners.
+        }
+    }
+
+    private void notifyShutdownCandleError(
+            MarketDataManager.MarketDataCallback callback,
+            String message
+    ) {
+        if (callback == null) return;
+
+        try {
+            callback.onError(message);
+        } catch (RuntimeException ignored) {
+            // One callback must not interrupt other shutdown listeners.
         }
     }
 
@@ -1320,22 +1347,41 @@ public class TwelveDataProvider
 
     @Override
     public void stop() {
-        List<MarketDataManager.MarketDataCallback> pendingCandles;
-        Map<String, List<MarketQuoteProvider.QuoteCallback>> pendingQuotes;
+        List<MarketDataManager.MarketDataCallback> pendingCandles =
+                new ArrayList<>();
+        Map<String, List<MarketQuoteProvider.QuoteCallback>> pendingQuotes =
+                new LinkedHashMap<>();
 
         synchronized (queueLock) {
             stopped = true;
             cooldownUntilMs = 0L;
 
-            pendingCandles = new ArrayList<>();
-            for (List<MarketDataManager.MarketDataCallback> list : inFlight.values()) {
-                pendingCandles.addAll(list);
+            for (List<MarketDataManager.MarketDataCallback> list
+                    : inFlight.values()) {
+                if (list != null) {
+                    for (MarketDataManager.MarketDataCallback cb : list) {
+                        if (cb != null && !pendingCandles.contains(cb)) {
+                            pendingCandles.add(cb);
+                        }
+                    }
+                }
             }
             inFlight.clear();
 
-            pendingQuotes = new HashMap<>();
-            for (Map.Entry<String, List<MarketQuoteProvider.QuoteCallback>> entry : quoteInFlight.entrySet()) {
-                pendingQuotes.put(entry.getKey(), new ArrayList<>(entry.getValue()));
+            for (Map.Entry<String, List<MarketQuoteProvider.QuoteCallback>> entry
+                    : quoteInFlight.entrySet()) {
+                String symbol = entry.getKey();
+                List<MarketQuoteProvider.QuoteCallback> list = entry.getValue();
+                if (list != null && !list.isEmpty()) {
+                    List<MarketQuoteProvider.QuoteCallback> uniqueList =
+                            pendingQuotes.computeIfAbsent(
+                                    symbol, k -> new ArrayList<>());
+                    for (MarketQuoteProvider.QuoteCallback cb : list) {
+                        if (cb != null && !uniqueList.contains(cb)) {
+                            uniqueList.add(cb);
+                        }
+                    }
+                }
             }
             quoteInFlight.clear();
         }
@@ -1349,5 +1395,19 @@ public class TwelveDataProvider
 
         cache.clear();
         quoteCache.clear();
+
+        final String stopMessage = "MARKET DATA PROVIDER STOPPED.";
+
+        for (MarketDataManager.MarketDataCallback callback : pendingCandles) {
+            notifyShutdownCandleError(callback, stopMessage);
+        }
+
+        for (Map.Entry<String, List<MarketQuoteProvider.QuoteCallback>> entry
+                : pendingQuotes.entrySet()) {
+            String symbol = entry.getKey();
+            for (MarketQuoteProvider.QuoteCallback callback : entry.getValue()) {
+                notifyShutdownQuoteError(symbol, callback, stopMessage);
+            }
+        }
     }
 }
