@@ -36,8 +36,8 @@ public class TwelveDataProvider
     private static final String QUOTE_URL =
             "https://api.twelvedata.com/quote";
 
-    private static final long CACHE_DURATION_MS =
-            15L * 60L * 1000L;
+    private static final long QUOTE_CACHE_DURATION_MS =
+            60L * 1000L;
 
     private static final long MIN_REQUEST_INTERVAL_MS =
             8_000L;
@@ -124,9 +124,9 @@ public class TwelveDataProvider
             this.savedAt = savedAt;
         }
 
-        boolean isFresh(long nowMs) {
+        boolean isFresh(long nowMs, long durationMs) {
             return nowMs >= savedAt
-                    && nowMs - savedAt < CACHE_DURATION_MS
+                    && nowMs - savedAt < durationMs
                     && !candles.isEmpty();
         }
     }
@@ -151,7 +151,7 @@ public class TwelveDataProvider
 
         boolean isFresh(long nowMs) {
             return nowMs >= savedAt
-                    && nowMs - savedAt < CACHE_DURATION_MS;
+                    && nowMs - savedAt < QUOTE_CACHE_DURATION_MS;
         }
     }
 
@@ -182,6 +182,34 @@ public class TwelveDataProvider
 
     public TwelveDataProvider(String apiKey) {
         this.apiKey = apiKey == null ? "" : apiKey.trim();
+    }
+
+    /*
+     * Candle cache lifetimes follow the requested timeframe.
+     * Short intervals refresh sooner; higher intervals need fewer
+     * network requests because their candles change less frequently.
+     */
+    private static long candleCacheDurationMs(String interval) {
+        if (interval == null) {
+            return 60L * 1000L;
+        }
+
+        switch (interval) {
+            case "5min":
+                return 60L * 1000L;
+            case "15min":
+                return 3L * 60L * 1000L;
+            case "30min":
+                return 5L * 60L * 1000L;
+            case "1h":
+                return 10L * 60L * 1000L;
+            case "4h":
+                return 30L * 60L * 1000L;
+            case "1day":
+                return 60L * 60L * 1000L;
+            default:
+                return 60L * 1000L;
+        }
     }
 
     // ---------------------------------------------------------
@@ -245,7 +273,11 @@ public class TwelveDataProvider
                 long now = System.currentTimeMillis();
                 CacheEntry cached = cache.get(cacheKey);
 
-                if (cached != null && cached.isFresh(now)) {
+                if (cached != null
+                        && cached.isFresh(
+                                now,
+                                candleCacheDurationMs(interval)
+                        )) {
                     immediateCandles =
                             new ArrayList<>(cached.candles);
 
@@ -920,6 +952,7 @@ public class TwelveDataProvider
                     percentChange =
                             ((price - previousClose)
                                     / previousClose) * 100.0;
+
                 } else {
                     percentChange = Double.NaN;
                 }
