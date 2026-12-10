@@ -1,3 +1,4 @@
+
 package com.forexpilot.aipro;
 
 import android.content.Context;
@@ -18,11 +19,6 @@ public class SignalHistoryStore {
     private static final String KEY = "signals";
     private static final int MAX_RECORDS = 200;
 
-    private static final ThreadLocal<SimpleDateFormat> TIMESTAMP_FORMAT =
-            ThreadLocal.withInitial(() ->
-                    new SimpleDateFormat("dd MMM yyyy • HH:mm", Locale.getDefault())
-            );
-
     private final SharedPreferences preferences;
 
     public SignalHistoryStore(Context context) {
@@ -31,79 +27,58 @@ public class SignalHistoryStore {
         }
 
         Context appContext = context.getApplicationContext();
-
-        if (appContext == null) {
-            appContext = context;
-        }
+        if (appContext == null) appContext = context;
 
         preferences = appContext.getSharedPreferences(
-                PREFS,
-                Context.MODE_PRIVATE
+                PREFS, Context.MODE_PRIVATE
         );
     }
 
     public synchronized void save(Signal signal) {
-        if (signal == null) {
-            return;
-        }
+        if (signal == null) return;
 
         JSONArray records = readRecords();
         JSONObject item = new JSONObject();
 
         try {
-            String symbol = cleanUpperText(signal.getSymbol(), "UNKNOWN");
-            String timeframe = cleanUpperText(signal.getTimeframe(), "UNKNOWN");
-            String trend = cleanText(signal.getTrend(), "UNKNOWN");
+            item.put("symbol", cleanUpperText(signal.getSymbol(), "UNKNOWN"));
+            item.put("timeframe", cleanUpperText(signal.getTimeframe(), "UNKNOWN"));
 
             Signal.Direction direction = signal.getDirection();
-
-            item.put("symbol", symbol);
-            item.put("timeframe", timeframe);
-            item.put(
-                    "direction",
-                    direction == null ? "WAIT" : direction.name()
-            );
+            item.put("direction", direction == null ? "WAIT" : direction.name());
 
             putSafeNumber(item, "entry", signal.getEntry());
             putSafeNumber(item, "stopLoss", signal.getStopLoss());
             putSafeNumber(item, "takeProfit1", signal.getTakeProfit1());
             putSafeNumber(item, "takeProfit2", signal.getTakeProfit2());
             putSafeNumber(item, "takeProfit3", signal.getTakeProfit3());
-
             putSafeNumber(item, "rsi", signal.getRsi());
             putSafeNumber(item, "atr", signal.getAtr());
 
-            item.put("trend", trend);
+            item.put("trend", cleanText(signal.getTrend(), "UNKNOWN"));
 
             long timestamp = signal.getTimestamp();
             if (timestamp <= 0L) {
                 timestamp = System.currentTimeMillis();
             }
-
             item.put("timestamp", timestamp);
 
             JSONArray updated = new JSONArray();
             updated.put(item);
 
             int kept = 0;
-            for (int i = 0;
-                 i < records.length() && kept < MAX_RECORDS - 1;
-                 i++) {
-
+            for (int i = 0; i < records.length() && kept < MAX_RECORDS - 1; i++) {
                 JSONObject oldRecord = records.optJSONObject(i);
-
                 if (oldRecord != null) {
                     updated.put(oldRecord);
                     kept++;
                 }
             }
 
-            preferences.edit()
-                    .putString(KEY, updated.toString())
-                    .apply();
+            preferences.edit().putString(KEY, updated.toString()).apply();
 
         } catch (Exception ignored) {
-            // A failed record must not crash the application.
+            // Prevent a history-save failure from crashing the app.
         }
     }
 
@@ -113,19 +88,14 @@ public class SignalHistoryStore {
 
         for (int i = 0; i < records.length(); i++) {
             JSONObject item = records.optJSONObject(i);
-
-            if (item != null) {
-                result.add(item);
-            }
+            if (item != null) result.add(item);
         }
 
         return result;
     }
 
     public synchronized void clear() {
-        preferences.edit()
-                .remove(KEY)
-                .apply();
+        preferences.edit().remove(KEY).apply();
     }
 
     public synchronized int size() {
@@ -133,11 +103,13 @@ public class SignalHistoryStore {
     }
 
     public static String formatTimestamp(long timestamp) {
-        if (timestamp <= 0L) {
-            return "--";
-        }
+        if (timestamp <= 0L) return "--";
 
-        SimpleDateFormat format = TIMESTAMP_FORMAT.get();
+        SimpleDateFormat format = new SimpleDateFormat(
+                "dd MMM yyyy • HH:mm",
+                Locale.getDefault()
+        );
+
         return format.format(new Date(timestamp));
     }
 
@@ -166,7 +138,6 @@ public class SignalHistoryStore {
             String key,
             double value
     ) throws Exception {
-
         if (Double.isNaN(value) || Double.isInfinite(value)) {
             object.put(key, JSONObject.NULL);
         } else {
@@ -175,18 +146,12 @@ public class SignalHistoryStore {
     }
 
     private String cleanText(String value, String fallback) {
-        if (value == null || value.trim().isEmpty()) {
-            return fallback;
-        }
-
+        if (value == null || value.trim().isEmpty()) return fallback;
         return value.trim();
     }
 
     private String cleanUpperText(String value, String fallback) {
-        if (value == null || value.trim().isEmpty()) {
-            return fallback;
-        }
-
+        if (value == null || value.trim().isEmpty()) return fallback;
         return value.trim().toUpperCase(Locale.US);
     }
 }
